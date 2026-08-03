@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "Learn",
+    "slug": "learn",
+    "scheme": "learn",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0e0e10",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.frimpongmauricious.learn"
+    },
+    "android": {
+      "package": "com.frimpongmauricious.learn",
+      "adaptiveIcon": {
+        "backgroundColor": "#0e0e10",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}
