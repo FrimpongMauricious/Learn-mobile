@@ -8,7 +8,8 @@ export interface ScoredQuizAnswer extends QuizAnswer {
 }
 
 export interface QuizAttemptPayload {
-  userId: number;
+  /** UUID of the user — a string, never coerce with Number(). */
+  userId: string;
   deckId: number;
   score: number;
   /** JSON.stringify of ScoredQuizAnswer[] */
@@ -17,7 +18,7 @@ export interface QuizAttemptPayload {
 
 export interface QuizAttempt {
   id: number;
-  userId: number;
+  userId: string;
   deckId: number;
   score: number;
   answersJson: string;

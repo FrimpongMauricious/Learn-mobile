@@ -5,6 +5,16 @@
  */
 export type ParsedSlideFile = Record<string, unknown>;
 
+/**
+ * JSON error body the parser returns on failure, e.g. HTTP 503
+ * {"detail": "AI question generation is temporarily unavailable.", "code": "AI_UNAVAILABLE"}.
+ * Both fields are optional because other errors (e.g. FastAPI 422) use other shapes.
+ */
+export interface ParserErrorBody {
+  detail?: unknown;
+  code?: string;
+}
+
 export interface PickedFile {
   uri: string;
   name: string;

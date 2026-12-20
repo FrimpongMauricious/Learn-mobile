@@ -4,7 +4,13 @@ import React, { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { bulkCreateQuestions, createDeck } from '../api/backendApi';
-import { generateQuestions, parseFile } from '../api/parserApi';
+import { FRIENDLY_ERROR_MESSAGE } from '../api/interceptors';
+import {
+  generateQuestions,
+  getParserClientError,
+  isAiUnavailableError,
+  parseFile,
+} from '../api/parserApi';
 import { Button, Card, ErrorBanner, LoadingOverlay, TextField } from '../components';
 import { useAuth } from '../context/AuthContext';
 import { AppTabParamList } from '../navigation/types';
@@ -47,6 +53,8 @@ type UiState =
   | { phase: 'form' }
   | { phase: 'running'; step: StepName }
   | { phase: 'no_questions' }
+  | { phase: 'ai_unavailable' }
+  | { phase: 'parse_rejected'; message: string }
   | { phase: 'error'; step: StepName; message: string }
   | { phase: 'success'; totalQuestions: number; deck: Deck; questions: Question[] };
 
@@ -75,6 +83,7 @@ export function UploadScreen({ navigation }: Props) {
   const [subject, setSubject] = useState('');
   const [level, setLevel] = useState<Level | null>(null);
   const [uiState, setUiState] = useState<UiState>({ phase: 'form' });
+  const [pickerError, setPickerError] = useState<string | null>(null);
 
   const parsedFileRef = useRef<ParsedSlideFile | null>(null);
   const generatedRef = useRef<GenerateQuestionsResponse | null>(null);
@@ -90,20 +99,58 @@ export function UploadScreen({ navigation }: Props) {
     level !== null;
 
   const handlePickFile = async () => {
-    const result = await DocumentPicker.getDocumentAsync({
-      type: ACCEPTED_MIME_TYPES,
-      copyToCacheDirectory: true,
-    });
-    if (result.canceled || result.assets.length === 0) {
-      return;
+    setPickerError(null);
+    if (__DEV__) {
+      console.log('[Upload] calling DocumentPicker.getDocumentAsync()');
     }
-    const asset = result.assets[0];
-    setPickedFile({
-      uri: asset.uri,
-      name: asset.name,
-      size: asset.size ?? 0,
-      mimeType: asset.mimeType ?? null,
-    });
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ACCEPTED_MIME_TYPES,
+        copyToCacheDirectory: true,
+      });
+      if (__DEV__) {
+        console.log('[Upload] DocumentPicker.getDocumentAsync() returned', {
+          canceled: result.canceled,
+        });
+      }
+
+      if (result.canceled) {
+        if (__DEV__) {
+          console.log('[Upload] picker canceled by user');
+        }
+        return;
+      }
+      if (!result.assets || result.assets.length === 0) {
+        if (__DEV__) {
+          console.log('[Upload] picker returned no assets');
+        }
+        return;
+      }
+
+      const asset = result.assets[0];
+      if (__DEV__) {
+        console.log('[Upload] picked asset', {
+          name: asset.name,
+          size: asset.size,
+          mimeType: asset.mimeType,
+        });
+      }
+
+      setPickedFile({
+        uri: asset.uri,
+        name: asset.name,
+        size: asset.size ?? 0,
+        mimeType: asset.mimeType ?? null,
+      });
+      if (__DEV__) {
+        console.log('[Upload] pickedFile state updated');
+      }
+    } catch (err) {
+      if (__DEV__) {
+        console.log('[Upload] DocumentPicker threw', err);
+      }
+      setPickerError(err instanceof Error ? err.message : "Couldn't open the file picker. Try again.");
+    }
   };
 
   const resetToForm = () => {
@@ -140,7 +187,7 @@ export function UploadScreen({ navigation }: Props) {
           subject: subject.trim(),
           level: level as Level,
           sourceFileRef: (pickedFile as PickedFile).name,
-          ownerId: userId as number,
+          ownerId: userId as string,
         });
       }
 
@@ -162,11 +209,30 @@ export function UploadScreen({ navigation }: Props) {
         questions: questionsRef.current as Question[],
       });
     } catch (err) {
+      // The parser rejected this file (4xx): show its reason; Retry goes back to the form to pick another file.
+      const rejection = currentStep === 'parsing' ? getParserClientError(err) : null;
+      if (rejection) {
+        setUiState({
+          phase: 'parse_rejected',
+          message: rejection.detail
+            ? `Couldn't read this file: ${rejection.detail}`
+            : "Couldn't read this file. Try a different file.",
+        });
+        return;
+      }
+      if (isAiUnavailableError(err)) {
+        if (currentStep === 'generating') {
+          setUiState({ phase: 'ai_unavailable' });
+          return;
+        }
+        // A parser 503 outside the generate step gets the usual 5xx message.
+        setUiState({ phase: 'error', step: currentStep, message: FRIENDLY_ERROR_MESSAGE });
+        return;
+      }
       setUiState({
         phase: 'error',
         step: currentStep,
-        message:
-          err instanceof Error ? err.message : "Couldn't reach the server. Check your connection and try again.",
+        message: err instanceof Error ? err.message : FRIENDLY_ERROR_MESSAGE,
       });
     }
   };
@@ -189,6 +255,26 @@ export function UploadScreen({ navigation }: Props) {
         <ErrorBanner
           message="Couldn't generate questions from this file. Try one with more text content."
           onRetry={resetToForm}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  if (uiState.phase === 'parse_rejected') {
+    return (
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+        <ErrorBanner message={uiState.message} onRetry={resetToForm} />
+      </SafeAreaView>
+    );
+  }
+
+  if (uiState.phase === 'ai_unavailable') {
+    // Retry re-runs only the generate step, reusing parsedFileRef from the earlier parse.
+    return (
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+        <ErrorBanner
+          message="AI question generation is temporarily unavailable. Please try again later."
+          onRetry={() => runFlow('generating')}
         />
       </SafeAreaView>
     );
@@ -257,6 +343,8 @@ export function UploadScreen({ navigation }: Props) {
           </Card>
         </Pressable>
 
+        {!!pickerError && <Text style={styles.pickerErrorText}>{pickerError}</Text>}
+
         <TextField label="Deck title" value={title} onChangeText={setTitle} placeholder="e.g. Cell Biology Ch. 4" maxLength={200} />
         <TextField label="Subject" value={subject} onChangeText={setSubject} placeholder="e.g. Biology" maxLength={100} />
 
@@ -321,6 +409,11 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 13,
     marginTop: spacing.xs,
+  },
+  pickerErrorText: {
+    color: colors.error,
+    fontSize: 13,
+    marginBottom: spacing.md,
   },
   levelLabel: {
     color: colors.textMuted,

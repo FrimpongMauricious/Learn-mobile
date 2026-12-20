@@ -1,5 +1,6 @@
 export interface User {
-  id: number;
+  /** UUID assigned by the backend — always a string, never coerce with Number(). */
+  id: string;
   email: string;
   username: string;
   isPremium: boolean;

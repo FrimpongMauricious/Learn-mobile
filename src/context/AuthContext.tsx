@@ -14,8 +14,17 @@ import { User } from '../types';
 
 const USER_ID_STORAGE_KEY = '@learn/userId';
 
+// Backend user ids are UUIDs (e.g. "f3f99e47-cb0d-4cae-9525-2fde23466506"), not
+// numbers — never run Number()/parseInt()/unary + on a userId. Doing so silently
+// produces NaN, which then gets sent to the backend as e.g. GET /api/users/NaN.
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isValidUserId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value !== 'NaN' && UUID_REGEX.test(value);
+}
+
 interface AuthContextValue {
-  userId: number | null;
+  userId: string | null;
   user: User | null;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
@@ -26,7 +35,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: PropsWithChildren) {
-  const [userId, setUserId] = useState<number | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -34,13 +43,18 @@ export function AuthProvider({ children }: PropsWithChildren) {
     (async () => {
       try {
         const stored = await AsyncStorage.getItem(USER_ID_STORAGE_KEY);
-        if (!stored) {
+        if (!isValidUserId(stored)) {
+          // Covers null/undefined (no stored session) as well as corrupt
+          // values (e.g. a leftover "NaN") — either way, clear it and drop
+          // to Login instead of calling the API with a broken id.
+          if (stored !== null) {
+            await AsyncStorage.removeItem(USER_ID_STORAGE_KEY);
+          }
           return;
         }
-        const id = Number(stored);
         try {
-          const hydratedUser = await getUser(id);
-          setUserId(id);
+          const hydratedUser = await getUser(stored);
+          setUserId(stored);
           setUser(hydratedUser);
         } catch (err) {
           if (axios.isAxiosError(err) && err.response?.status === 404) {
@@ -48,7 +62,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
           } else {
             // Transient failure (e.g. backend unreachable at boot) — stay
             // logged in with the stored id rather than bouncing to Login.
-            setUserId(id);
+            setUserId(stored);
           }
         }
       } finally {
@@ -60,7 +74,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const login = useCallback(async (email: string, password: string) => {
     try {
       const loggedInUser = await loginRequest({ email, password });
-      await AsyncStorage.setItem(USER_ID_STORAGE_KEY, String(loggedInUser.id));
+      if (!isValidUserId(loggedInUser.id)) {
+        throw new Error('Received an invalid user id from the server.');
+      }
+      await AsyncStorage.setItem(USER_ID_STORAGE_KEY, loggedInUser.id);
       setUserId(loggedInUser.id);
       setUser(loggedInUser);
     } catch (err) {
@@ -74,7 +91,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const register = useCallback(async (email: string, username: string, password: string) => {
     try {
       const newUser = await registerRequest({ email, username, password });
-      await AsyncStorage.setItem(USER_ID_STORAGE_KEY, String(newUser.id));
+      if (!isValidUserId(newUser.id)) {
+        throw new Error('Received an invalid user id from the server.');
+      }
+      await AsyncStorage.setItem(USER_ID_STORAGE_KEY, newUser.id);
       setUserId(newUser.id);
       setUser(newUser);
     } catch (err) {

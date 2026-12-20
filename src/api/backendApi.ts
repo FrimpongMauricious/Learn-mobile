@@ -38,12 +38,12 @@ export async function register(payload: RegisterPayload): Promise<User> {
   return data;
 }
 
-export async function getUser(userId: number): Promise<User> {
+export async function getUser(userId: string): Promise<User> {
   const { data } = await backendClient.get<User>(`/api/users/${userId}`);
   return data;
 }
 
-export async function getDecksByUser(userId: number): Promise<Deck[]> {
+export async function getDecksByUser(userId: string): Promise<Deck[]> {
   const { data } = await backendClient.get<Deck[]>(`/api/decks/user/${userId}`);
   return data;
 }
