@@ -7,43 +7,27 @@ import { LibraryStackParamList } from '../navigation/types';
 import { colors } from '../theme/colors';
 import { spacing } from '../theme/spacing';
 import { Difficulty } from '../types';
+import { answersFromResults, summarizeQuiz } from '../utils/quizScoring';
 
 type Props = NativeStackScreenProps<LibraryStackParamList, 'QuizResult'>;
 
 const DIFFICULTIES: Difficulty[] = ['EASY', 'MEDIUM', 'HARD'];
 
 export function QuizResultScreen({ route, navigation }: Props) {
-  const { questions, answers, score } = route.params;
-  const total = questions.length;
-  const percent = total === 0 ? 0 : Math.round((score / total) * 100);
+  const { questions, answers } = route.params;
   const deckId = questions[0]?.deckId;
 
-  const answerByQuestionId = useMemo(() => {
-    const map = new Map<number, (typeof answers)[number]>();
-    answers.forEach((a) => map.set(a.questionId, a));
-    return map;
-  }, [answers]);
-
-  const breakdown = useMemo(() => {
-    const stats: Record<Difficulty, { correct: number; total: number }> = {
-      EASY: { correct: 0, total: 0 },
-      MEDIUM: { correct: 0, total: 0 },
-      HARD: { correct: 0, total: 0 },
-    };
-    questions.forEach((question) => {
-      const answer = answerByQuestionId.get(question.id);
-      stats[question.difficulty].total += 1;
-      if (answer?.isCorrect) {
-        stats[question.difficulty].correct += 1;
-      }
-    });
-    return stats;
-  }, [questions, answerByQuestionId]);
+  // Score, percentage, breakdown and review rows all come from this one per-question summary.
+  const { results, score, total, percent, breakdown } = useMemo(
+    () => summarizeQuiz(questions, answersFromResults(answers)),
+    [questions, answers]
+  );
 
   const handleRetake = () => {
     if (deckId === undefined) {
       return;
     }
+    // replace mounts a new Quiz screen, which starts with empty answers and a fresh shuffle.
     navigation.replace('Quiz', { deckId, questions });
   };
 
@@ -69,8 +53,8 @@ export function QuizResultScreen({ route, navigation }: Props) {
 
         <Text style={styles.reviewHeading}>Review</Text>
         {questions.map((question, index) => {
-          const answer = answerByQuestionId.get(question.id);
-          const isCorrect = !!answer?.isCorrect;
+          const answer = results[index];
+          const isCorrect = answer.isCorrect;
           return (
             <Card key={question.id} style={styles.reviewCard}>
               <Text style={styles.reviewQuestion}>

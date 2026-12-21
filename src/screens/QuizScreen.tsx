@@ -1,5 +1,5 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { createQuizAttempt } from '../api/backendApi';
@@ -8,7 +8,8 @@ import { useAuth } from '../context/AuthContext';
 import { LibraryStackParamList } from '../navigation/types';
 import { colors } from '../theme/colors';
 import { spacing } from '../theme/spacing';
-import { Question, QuizAnswer, ScoredQuizAnswer } from '../types';
+import { AnswersByQuestionId, Question } from '../types';
+import { summarizeQuiz } from '../utils/quizScoring';
 
 type Props = NativeStackScreenProps<LibraryStackParamList, 'Quiz'>;
 
@@ -27,17 +28,33 @@ export function QuizScreen({ route, navigation }: Props) {
 
   const [orderedQuestions, setOrderedQuestions] = useState<Question[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [selectedOption, setSelectedOption] = useState<string | null>(null);
-  const [answers, setAnswers] = useState<QuizAnswer[]>([]);
+  // One entry per question id: selecting again overwrites, it never adds a second answer.
+  const [answers, setAnswers] = useState<AnswersByQuestionId>({});
+  const [isTransitioning, setIsTransitioning] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
+  // Refs block a second tap synchronously, before React has re-rendered the disabled button.
+  const transitionLockRef = useRef(false);
+  const submitLockRef = useRef(false);
+
+  // Every attempt (including a Retake, which mounts a new Quiz screen) starts empty and reshuffled.
   useEffect(() => {
     setOrderedQuestions(shuffle(questions));
     setCurrentIndex(0);
-    setSelectedOption(null);
-    setAnswers([]);
+    setAnswers({});
+    setIsTransitioning(false);
+    setIsSubmitting(false);
+    setSubmitError(null);
+    transitionLockRef.current = false;
+    submitLockRef.current = false;
   }, [questions]);
+
+  // The move to the next question has rendered: allow Next again.
+  useEffect(() => {
+    transitionLockRef.current = false;
+    setIsTransitioning(false);
+  }, [currentIndex]);
 
   if (orderedQuestions.length === 0) {
     return <SafeAreaView style={styles.container} edges={['top', 'bottom']} />;
@@ -45,38 +62,43 @@ export function QuizScreen({ route, navigation }: Props) {
 
   const currentQuestion = orderedQuestions[currentIndex];
   const isLastQuestion = currentIndex === orderedQuestions.length - 1;
+  const selectedOption = answers[currentQuestion.id] ?? null;
 
-  const finishQuiz = async (finalAnswers: QuizAnswer[]) => {
-    const scoredAnswers: ScoredQuizAnswer[] = finalAnswers.map((answer) => {
-      const question = orderedQuestions.find((q) => q.id === answer.questionId);
-      return {
-        ...answer,
-        isCorrect: question?.correctAnswer === answer.selectedOption,
-      };
-    });
-    const score = scoredAnswers.filter((a) => a.isCorrect).length;
+  const handleSelectOption = (option: string) => {
+    if (submitLockRef.current) {
+      return;
+    }
+    setAnswers((prev) => ({ ...prev, [currentQuestion.id]: option }));
+  };
 
+  const finishQuiz = async () => {
+    if (submitLockRef.current) {
+      return;
+    }
+    submitLockRef.current = true;
     setIsSubmitting(true);
     setSubmitError(null);
+
+    const { results, score } = summarizeQuiz(orderedQuestions, answers);
     try {
       if (userId !== null) {
         await createQuizAttempt({
           userId,
           deckId,
           score,
-          answersJson: JSON.stringify(scoredAnswers),
+          answersJson: JSON.stringify(results),
         });
       }
+      // Lock stays held: this screen is being replaced, so Finish can't fire again.
       navigation.replace('QuizResult', {
         questions: orderedQuestions,
-        answers: scoredAnswers,
-        score,
+        answers: results,
       });
     } catch (err) {
       setSubmitError(
         err instanceof Error ? err.message : "Couldn't save your quiz attempt. Try again."
       );
-    } finally {
+      submitLockRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -85,16 +107,16 @@ export function QuizScreen({ route, navigation }: Props) {
     if (selectedOption === null) {
       return;
     }
-    const nextAnswers = [...answers, { questionId: currentQuestion.id, selectedOption }];
-    setAnswers(nextAnswers);
-
     if (isLastQuestion) {
-      finishQuiz(nextAnswers);
+      finishQuiz();
       return;
     }
-
-    setCurrentIndex((i) => i + 1);
-    setSelectedOption(null);
+    if (transitionLockRef.current) {
+      return;
+    }
+    transitionLockRef.current = true;
+    setIsTransitioning(true);
+    setCurrentIndex((i) => Math.min(i + 1, orderedQuestions.length - 1));
   };
 
   return (
@@ -113,7 +135,7 @@ export function QuizScreen({ route, navigation }: Props) {
           return (
             <Pressable
               key={option}
-              onPress={() => setSelectedOption(option)}
+              onPress={() => handleSelectOption(option)}
               style={[styles.option, isSelected && styles.optionSelected]}
             >
               <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>{option}</Text>
@@ -121,14 +143,14 @@ export function QuizScreen({ route, navigation }: Props) {
           );
         })}
 
-        {!!submitError && <ErrorBanner message={submitError} onRetry={() => finishQuiz(answers)} />}
+        {!!submitError && <ErrorBanner message={submitError} onRetry={finishQuiz} />}
       </View>
 
       <View style={styles.footer}>
         <Button
           title={isLastQuestion ? 'Finish' : 'Next'}
           onPress={handleNext}
-          disabled={selectedOption === null}
+          disabled={selectedOption === null || isTransitioning}
           loading={isSubmitting}
         />
       </View>

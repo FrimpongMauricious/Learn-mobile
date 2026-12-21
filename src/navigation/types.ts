@@ -12,8 +12,8 @@ export type LibraryStackParamList = {
   Quiz: { deckId: number; questions: Question[] };
   QuizResult: {
     questions: Question[];
+    /** Per-question results; the score, percentage and breakdown are all derived from these. */
     answers: ScoredQuizAnswer[];
-    score: number;
   };
 };
 
