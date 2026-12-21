@@ -42,8 +42,16 @@ const ACCEPTED_MIME_TYPES = [
 const STEPS = ['parsing', 'generating', 'creating_deck', 'saving_questions'] as const;
 type StepName = (typeof STEPS)[number];
 
+/** Short step names for error banners; the long STEP_LABELS are only for the in-progress spinner. */
+const STEP_ERROR_NAMES: Record<StepName, string> = {
+  parsing: 'Reading file failed',
+  generating: 'Generating questions failed',
+  creating_deck: 'Saving deck failed',
+  saving_questions: 'Saving questions failed',
+};
+
 const STEP_LABELS: Record<StepName, string> = {
-  parsing: 'Parsing your slides…',
+  parsing: 'Reading your file… this can take up to a minute for files with many images.',
   generating: 'Generating questions with AI… this can take up to a minute.',
   creating_deck: 'Saving your deck…',
   saving_questions: 'Saving your questions…',
@@ -53,7 +61,7 @@ type UiState =
   | { phase: 'form' }
   | { phase: 'running'; step: StepName }
   | { phase: 'no_questions' }
-  | { phase: 'ai_unavailable' }
+  | { phase: 'ai_unavailable'; step: 'parsing' | 'generating' }
   | { phase: 'parse_rejected'; message: string }
   | { phase: 'error'; step: StepName; message: string }
   | { phase: 'success'; totalQuestions: number; deck: Deck; questions: Question[] };
@@ -209,6 +217,16 @@ export function UploadScreen({ navigation }: Props) {
         questions: questionsRef.current as Question[],
       });
     } catch (err) {
+      // Checked first, so an AI_UNAVAILABLE body is never shown as a "couldn't read this file" rejection.
+      if (isAiUnavailableError(err)) {
+        if (currentStep === 'parsing' || currentStep === 'generating') {
+          setUiState({ phase: 'ai_unavailable', step: currentStep });
+          return;
+        }
+        // Only parser steps can return this; anywhere else it gets the usual 5xx message.
+        setUiState({ phase: 'error', step: currentStep, message: FRIENDLY_ERROR_MESSAGE });
+        return;
+      }
       // The parser rejected this file (4xx): show its reason; Retry goes back to the form to pick another file.
       const rejection = currentStep === 'parsing' ? getParserClientError(err) : null;
       if (rejection) {
@@ -218,15 +236,6 @@ export function UploadScreen({ navigation }: Props) {
             ? `Couldn't read this file: ${rejection.detail}`
             : "Couldn't read this file. Try a different file.",
         });
-        return;
-      }
-      if (isAiUnavailableError(err)) {
-        if (currentStep === 'generating') {
-          setUiState({ phase: 'ai_unavailable' });
-          return;
-        }
-        // A parser 503 outside the generate step gets the usual 5xx message.
-        setUiState({ phase: 'error', step: currentStep, message: FRIENDLY_ERROR_MESSAGE });
         return;
       }
       setUiState({
@@ -274,7 +283,7 @@ export function UploadScreen({ navigation }: Props) {
       <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
         <ErrorBanner
           message="AI question generation is temporarily unavailable. Please try again later."
-          onRetry={() => runFlow('generating')}
+          onRetry={() => runFlow(uiState.step)}
         />
       </SafeAreaView>
     );
@@ -283,7 +292,7 @@ export function UploadScreen({ navigation }: Props) {
   if (uiState.phase === 'error') {
     return (
       <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <ErrorBanner message={`${STEP_LABELS[uiState.step]} — ${uiState.message}`} onRetry={() => runFlow(uiState.step)} />
+        <ErrorBanner message={`${STEP_ERROR_NAMES[uiState.step]}: ${uiState.message}`} onRetry={() => runFlow(uiState.step)} />
       </SafeAreaView>
     );
   }

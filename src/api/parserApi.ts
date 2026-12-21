@@ -43,7 +43,7 @@ export function isAiUnavailableError(error: unknown): boolean {
 
 const PARSER_URL = getBaseUrl('parser');
 
-const PARSE_TIMEOUT_MS = 60_000;
+const PARSE_TIMEOUT_MS = 120_000;
 const GENERATE_QUESTIONS_TIMEOUT_MS = 180_000;
 
 const parserClient = attachInterceptors(
