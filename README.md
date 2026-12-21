@@ -3,7 +3,7 @@
 Expo (managed workflow) React Native client for the "Learn" AI-powered learning platform.
 Users register/login, upload lecture slides, get an AI-generated quiz, and take it solo.
 
-Built for **Expo SDK 54**, tested via **Expo Go** on a physical Android device. Real-time
+Built for **Expo SDK 58**, tested via **Expo Go** on a physical Android device. Real-time
 Battle Mode is a later stage and is intentionally not implemented here.
 
 ## Backends
@@ -17,29 +17,58 @@ This app talks to two services that must already be running locally:
 
 ```
 npm install
+npx expo start
+```
+
+Scan the QR code with **Expo Go** on your Android device.
+
+### API base URLs (auto-detected in development)
+
+In development the app works out the API URLs by itself. Expo Go already knows your dev
+machine's LAN address, because that's where it loads the app from (Expo's `hostUri`, e.g.
+`192.168.1.23:8081`). The app takes that host, drops the port and uses:
+
+- backend: `http://<host>:8080`
+- parser: `http://<host>:8000`
+
+So when your network changes, just restart `npx expo start` and rescan; there's nothing to edit.
+Metro logs the URLs it picked once at startup:
+
+```
+[api] backend=http://192.168.1.23:8080 parser=http://192.168.1.23:8000
+```
+
+Auto-detection is used only when the host is a private LAN IPv4 address (`10.x.x.x`,
+`172.16.x.x`–`172.31.x.x`, `192.168.x.x`) or a local hostname such as `my-pc` or `my-pc.local`.
+Otherwise the app falls back to the `EXPO_PUBLIC_*` values in `.env`.
+
+### When you still need `.env`
+
+`.env` is now only needed for:
+
+- **Production builds** — they always use `EXPO_PUBLIC_*` and fail at startup if either is missing.
+- **Tunnel mode** (`npx expo start --tunnel`) — the host is then a `*.exp.direct` tunnel address,
+  which can't be used to reach your backends.
+
+In those cases:
+
+```
 cp .env.example .env
 ```
 
-Edit `.env` and fill in your machine's LAN IP (see below) for both URLs:
+and set both URLs (for local servers, use your machine's LAN IP, see below):
 
 ```
 EXPO_PUBLIC_PARSER_URL=http://192.168.1.23:8000
 EXPO_PUBLIC_BACKEND_URL=http://192.168.1.23:8080
 ```
 
-Then start the dev server:
-
-```
-npx expo start
-```
-
-Scan the QR code with **Expo Go** on your Android device.
-
 ## Finding your LAN IP
 
 Expo Go on a physical device cannot reach `localhost` / `127.0.0.1` on your dev machine — that
 address means "this phone" from the phone's point of view, not your PC. Both API base URLs must
-point at your dev machine's LAN IP instead.
+point at your dev machine's LAN IP instead. Auto-detection (above) handles this in development;
+you only need the steps below if you're filling in `.env`.
 
 On Windows, open PowerShell and run:
 
@@ -70,7 +99,7 @@ Two things commonly trip this up:
 src/
   screens/       Login, Register, Library, DeckDetail, Upload, Quiz, QuizResult, Profile
   navigation/    AppNavigator (auth stack + tabs stack), route param types
-  api/           parserApi.ts, backendApi.ts — axios instances + interceptors
+  api/           config.ts (base URLs), parserApi.ts, backendApi.ts — axios instances + interceptors
   context/       AuthContext.tsx
   types/         shared TypeScript types
   theme/         colors.ts, spacing.ts
@@ -80,7 +109,7 @@ src/
 ## Notes
 
 - Managed workflow only — no `expo prebuild`, no `ios/`/`android/` folders.
-- `expo` is pinned to `~54.0.0` to match Expo Go SDK 54. Do not upgrade without updating the
-  Expo Go client on the test device to match.
+- The project's Expo SDK (58) must match the Expo Go version installed on the test device. Expo Go
+  auto-updates from the Play Store, so upgrade the project when Expo Go moves to a new SDK.
 - User identity (`userId`) is persisted in plain AsyncStorage. This is fine for now since no JWT
   is involved yet — revisit with `expo-secure-store` once real token-based auth lands.

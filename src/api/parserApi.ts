@@ -1,5 +1,6 @@
 import axios, { AxiosError } from 'axios';
 import { GenerateQuestionsResponse, ParsedSlideFile, ParserErrorBody, PickedFile } from '../types';
+import { getBaseUrl } from './config';
 import { attachInterceptors } from './interceptors';
 
 const AI_UNAVAILABLE_STATUS = 503;
@@ -40,14 +41,7 @@ export function isAiUnavailableError(error: unknown): boolean {
   return axios.isAxiosError(error) && isAiUnavailableResponse(error);
 }
 
-const PARSER_URL = process.env.EXPO_PUBLIC_PARSER_URL;
-
-if (!PARSER_URL) {
-  throw new Error(
-    "Missing EXPO_PUBLIC_PARSER_URL. Copy .env.example to .env and set it to your machine's " +
-      'LAN IP, e.g. http://192.168.1.23:8000 — see README.md for how to find it.'
-  );
-}
+const PARSER_URL = getBaseUrl('parser');
 
 const PARSE_TIMEOUT_MS = 60_000;
 const GENERATE_QUESTIONS_TIMEOUT_MS = 180_000;

@@ -10,16 +10,10 @@ import {
   RegisterPayload,
   User,
 } from '../types';
+import { getBaseUrl } from './config';
 import { attachInterceptors } from './interceptors';
 
-const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
-
-if (!BACKEND_URL) {
-  throw new Error(
-    "Missing EXPO_PUBLIC_BACKEND_URL. Copy .env.example to .env and set it to your machine's " +
-      'LAN IP, e.g. http://192.168.1.23:8080 — see README.md for how to find it.'
-  );
-}
+const BACKEND_URL = getBaseUrl('backend');
 
 const BACKEND_TIMEOUT_MS = 30_000;
 
