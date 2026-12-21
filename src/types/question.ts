@@ -16,13 +16,19 @@ export interface GeneratedQuestion {
 /** Response body of POST /generate-questions. */
 export interface GenerateQuestionsResponse {
   total_questions_generated: number;
+  /** The target_count the parser received. Optional: older parser versions don't send it. */
+  requested_count?: number;
+  /** True when the file didn't have enough content to reach requested_count. Optional, as above. */
+  content_limited?: boolean;
   questions: GeneratedQuestion[];
 }
 
 /** A question as stored/returned by the Spring Boot backend, camelCase. */
 export interface Question {
-  id: number;
-  deckId: number;
+  /** UUID — a string, never coerce with Number(). */
+  id: string;
+  /** UUID — a string, never coerce with Number(). */
+  deckId: string;
   questionText: string;
   options: string[];
   correctAnswer: string;

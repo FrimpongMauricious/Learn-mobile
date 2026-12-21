@@ -1,7 +1,8 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import * as DocumentPicker from 'expo-document-picker';
-import React, { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { bulkCreateQuestions, createDeck } from '../api/backendApi';
 import { FRIENDLY_ERROR_MESSAGE } from '../api/interceptors';
@@ -11,23 +12,37 @@ import {
   isAiUnavailableError,
   parseFile,
 } from '../api/parserApi';
-import { Button, Card, ErrorBanner, LoadingOverlay, TextField } from '../components';
+import {
+  Button,
+  Card,
+  ErrorBanner,
+  InfoBanner,
+  LoadingOverlay,
+  QuestionCountPicker,
+  TextField,
+} from '../components';
 import { useAuth } from '../context/AuthContext';
+import { useDecks } from '../context/DecksContext';
 import { AppTabParamList } from '../navigation/types';
 import { colors } from '../theme/colors';
 import { spacing } from '../theme/spacing';
 import {
   Deck,
-  Difficulty,
   GenerateQuestionsResponse,
-  GeneratedQuestion,
   Level,
   ParsedSlideFile,
   PickedFile,
   Question,
   QuestionBulkCreatePayload,
-  QuestionCreatePayload,
 } from '../types';
+import { contentLimitedNotice, toQuestionCreatePayload } from '../utils/questionConversion';
+import {
+  DEFAULT_QUESTION_COUNT,
+  parseQuestionCount,
+  QuestionCountValue,
+  questionCountValueFor,
+  resolveQuestionCount,
+} from '../utils/questionCount';
 
 type Props = BottomTabScreenProps<AppTabParamList, 'Upload'>;
 
@@ -50,12 +65,20 @@ const STEP_ERROR_NAMES: Record<StepName, string> = {
   saving_questions: 'Saving questions failed',
 };
 
-const STEP_LABELS: Record<StepName, string> = {
-  parsing: 'Reading your file… this can take up to a minute for files with many images.',
-  generating: 'Generating questions with AI… this can take up to a minute.',
-  creating_deck: 'Saving your deck…',
-  saving_questions: 'Saving your questions…',
-};
+function getStepLabel(step: StepName, targetCount: number): string {
+  switch (step) {
+    case 'parsing':
+      return 'Reading your file… this can take up to a minute for files with many images.';
+    case 'generating':
+      return `Generating ${targetCount} questions with AI… this can take up to a minute.`;
+    case 'creating_deck':
+      return 'Saving your deck…';
+    case 'saving_questions':
+      return 'Saving your questions…';
+  }
+}
+
+const QUESTION_COUNT_STORAGE_KEY = 'upload.questionCount';
 
 type UiState =
   | { phase: 'form' }
@@ -64,7 +87,14 @@ type UiState =
   | { phase: 'ai_unavailable'; step: 'parsing' | 'generating' }
   | { phase: 'parse_rejected'; message: string }
   | { phase: 'error'; step: StepName; message: string }
-  | { phase: 'success'; totalQuestions: number; deck: Deck; questions: Question[] };
+  | {
+      phase: 'success';
+      totalQuestions: number;
+      deck: Deck;
+      questions: Question[];
+      /** Set when the file didn't have enough content for the requested number of questions. */
+      contentNotice: string | null;
+    };
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) {
@@ -73,18 +103,9 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function toQuestionCreatePayload(question: GeneratedQuestion): QuestionCreatePayload {
-  return {
-    questionText: question.question_text,
-    options: question.options,
-    correctAnswer: question.correct_answer,
-    topicTag: question.topic_tag,
-    difficulty: question.difficulty.toUpperCase() as Difficulty,
-  };
-}
-
 export function UploadScreen({ navigation }: Props) {
   const { userId } = useAuth();
+  const { upsertDeck } = useDecks();
 
   const [pickedFile, setPickedFile] = useState<PickedFile | null>(null);
   const [title, setTitle] = useState('');
@@ -92,11 +113,50 @@ export function UploadScreen({ navigation }: Props) {
   const [level, setLevel] = useState<Level | null>(null);
   const [uiState, setUiState] = useState<UiState>({ phase: 'form' });
   const [pickerError, setPickerError] = useState<string | null>(null);
+  const [questionCount, setQuestionCount] = useState<QuestionCountValue>(
+    questionCountValueFor(DEFAULT_QUESTION_COUNT)
+  );
 
   const parsedFileRef = useRef<ParsedSlideFile | null>(null);
   const generatedRef = useRef<GenerateQuestionsResponse | null>(null);
   const deckRef = useRef<Deck | null>(null);
   const questionsRef = useRef<Question[] | null>(null);
+  // Fixed when Generate is pressed, so Retry of any step uses the same count.
+  const targetCountRef = useRef<number>(DEFAULT_QUESTION_COUNT);
+
+  const targetCount = resolveQuestionCount(questionCount);
+
+  // Restore the last question count the user chose.
+  useEffect(() => {
+    let cancelled = false;
+    AsyncStorage.getItem(QUESTION_COUNT_STORAGE_KEY)
+      .then((stored) => {
+        const value = stored === null ? null : parseQuestionCount(stored);
+        if (!cancelled && value !== null) {
+          setQuestionCount(questionCountValueFor(value));
+        }
+      })
+      .catch((err) => {
+        if (__DEV__) {
+          console.log('[Upload] could not read saved question count', err);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleQuestionCountChange = (value: QuestionCountValue) => {
+    setQuestionCount(value);
+    const count = resolveQuestionCount(value);
+    if (count !== null) {
+      AsyncStorage.setItem(QUESTION_COUNT_STORAGE_KEY, String(count)).catch((err) => {
+        if (__DEV__) {
+          console.log('[Upload] could not save question count', err);
+        }
+      });
+    }
+  };
 
   const isFormValid =
     !!pickedFile &&
@@ -104,7 +164,8 @@ export function UploadScreen({ navigation }: Props) {
     title.trim().length <= 200 &&
     subject.trim().length > 0 &&
     subject.trim().length <= 100 &&
-    level !== null;
+    level !== null &&
+    targetCount !== null;
 
   const handlePickFile = async () => {
     setPickerError(null);
@@ -179,7 +240,10 @@ export function UploadScreen({ navigation }: Props) {
       if (startIndex <= 1) {
         currentStep = 'generating';
         setUiState({ phase: 'running', step: 'generating' });
-        const generated = await generateQuestions(parsedFileRef.current as ParsedSlideFile);
+        const generated = await generateQuestions(
+          parsedFileRef.current as ParsedSlideFile,
+          targetCountRef.current
+        );
         if (generated.total_questions_generated === 0) {
           setUiState({ phase: 'no_questions' });
           return;
@@ -196,6 +260,8 @@ export function UploadScreen({ navigation }: Props) {
           level: level as Level,
           sourceFileRef: (pickedFile as PickedFile).name,
           ownerId: userId as string,
+          // Stored so the deck's questions can be regenerated later.
+          parsedContent: JSON.stringify(parsedFileRef.current),
         });
       }
 
@@ -210,11 +276,16 @@ export function UploadScreen({ navigation }: Props) {
         questionsRef.current = await bulkCreateQuestions(deck.id, payload);
       }
 
+      const generated = generatedRef.current as GenerateQuestionsResponse;
+      const savedQuestions = questionsRef.current as Question[];
+      // Add the new deck to the cached Library list now; it also refreshes in the background.
+      upsertDeck({ ...(deckRef.current as Deck), questionCount: savedQuestions.length });
       setUiState({
         phase: 'success',
-        totalQuestions: (generatedRef.current as GenerateQuestionsResponse).total_questions_generated,
+        totalQuestions: generated.total_questions_generated,
         deck: deckRef.current as Deck,
         questions: questionsRef.current as Question[],
+        contentNotice: contentLimitedNotice(generated, targetCountRef.current),
       });
     } catch (err) {
       // Checked first, so an AI_UNAVAILABLE body is never shown as a "couldn't read this file" rejection.
@@ -247,6 +318,10 @@ export function UploadScreen({ navigation }: Props) {
   };
 
   const handleGenerate = () => {
+    if (targetCount === null) {
+      return;
+    }
+    targetCountRef.current = targetCount;
     parsedFileRef.current = null;
     generatedRef.current = null;
     deckRef.current = null;
@@ -255,7 +330,7 @@ export function UploadScreen({ navigation }: Props) {
   };
 
   if (uiState.phase === 'running') {
-    return <LoadingOverlay message={STEP_LABELS[uiState.step]} />;
+    return <LoadingOverlay message={getStepLabel(uiState.step, targetCountRef.current)} />;
   }
 
   if (uiState.phase === 'no_questions') {
@@ -304,6 +379,10 @@ export function UploadScreen({ navigation }: Props) {
           <Text style={styles.successTitle}>Deck ready!</Text>
           <Text style={styles.successSubtitle}>{uiState.totalQuestions} questions generated.</Text>
 
+          {!!uiState.contentNotice && (
+            <InfoBanner message={uiState.contentNotice} style={styles.successNotice} />
+          )}
+
           <Button
             title="Take Quiz Now"
             onPress={() =>
@@ -334,7 +413,7 @@ export function UploadScreen({ navigation }: Props) {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      <View style={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.heading}>Upload lecture slides</Text>
 
         <Pressable onPress={handlePickFile}>
@@ -372,13 +451,15 @@ export function UploadScreen({ navigation }: Props) {
           ))}
         </View>
 
+        <QuestionCountPicker value={questionCount} onChange={handleQuestionCountChange} />
+
         <Button
           title="Generate Quiz"
           onPress={handleGenerate}
           disabled={!isFormValid}
           style={styles.generateButton}
         />
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -389,7 +470,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   content: {
-    flex: 1,
+    flexGrow: 1,
     padding: spacing.lg,
   },
   heading: {
@@ -453,6 +534,9 @@ const styles = StyleSheet.create({
   },
   levelOptionTextSelected: {
     color: colors.primary,
+  },
+  successNotice: {
+    width: '100%',
   },
   generateButton: {
     marginTop: spacing.sm,

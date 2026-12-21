@@ -1,5 +1,11 @@
 import axios, { AxiosError } from 'axios';
-import { GenerateQuestionsResponse, ParsedSlideFile, ParserErrorBody, PickedFile } from '../types';
+import {
+  GenerateQuestionsRequest,
+  GenerateQuestionsResponse,
+  ParsedSlideFile,
+  ParserErrorBody,
+  PickedFile,
+} from '../types';
 import { getBaseUrl } from './config';
 import { attachInterceptors } from './interceptors';
 
@@ -68,11 +74,17 @@ export async function parseFile(file: PickedFile): Promise<ParsedSlideFile> {
 }
 
 export async function generateQuestions(
-  parsed: ParsedSlideFile
+  parsed: ParsedSlideFile,
+  targetCount: number,
+  avoidQuestions?: string[]
 ): Promise<GenerateQuestionsResponse> {
+  const body: GenerateQuestionsRequest = { ...parsed, target_count: targetCount };
+  if (avoidQuestions && avoidQuestions.length > 0) {
+    body.avoid_questions = avoidQuestions;
+  }
   const { data } = await parserClient.post<GenerateQuestionsResponse>(
     '/generate-questions',
-    parsed,
+    body,
     { timeout: GENERATE_QUESTIONS_TIMEOUT_MS }
   );
   return data;

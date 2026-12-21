@@ -10,6 +10,7 @@ import { LoginScreen } from '../screens/LoginScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
 import { QuizResultScreen } from '../screens/QuizResultScreen';
 import { QuizScreen } from '../screens/QuizScreen';
+import { RegenerateQuestionsScreen } from '../screens/RegenerateQuestionsScreen';
 import { RegisterScreen } from '../screens/RegisterScreen';
 import { UploadScreen } from '../screens/UploadScreen';
 import { colors } from '../theme/colors';
@@ -55,6 +56,11 @@ function LibraryNavigator() {
       <LibraryStack.Screen name="DeckDetail" component={DeckDetailScreen} options={{ title: 'Deck' }} />
       <LibraryStack.Screen name="Quiz" component={QuizScreen} options={{ title: 'Quiz' }} />
       <LibraryStack.Screen name="QuizResult" component={QuizResultScreen} options={{ title: 'Results' }} />
+      <LibraryStack.Screen
+        name="RegenerateQuestions"
+        component={RegenerateQuestionsScreen}
+        options={{ title: 'Regenerate questions' }}
+      />
     </LibraryStack.Navigator>
   );
 }

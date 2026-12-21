@@ -9,7 +9,8 @@ export type AuthStackParamList = {
 export type LibraryStackParamList = {
   Library: undefined;
   DeckDetail: { deck: Deck };
-  Quiz: { deckId: number; questions: Question[] };
+  Quiz: { deckId: string; questions: Question[] };
+  RegenerateQuestions: { deck: Deck };
   QuizResult: {
     questions: Question[];
     /** Per-question results; the score, percentage and breakdown are all derived from these. */

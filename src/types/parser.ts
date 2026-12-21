@@ -5,6 +5,13 @@
  */
 export type ParsedSlideFile = Record<string, unknown>;
 
+/** Request body of POST /generate-questions: the /parse result plus how many questions to aim for. */
+export type GenerateQuestionsRequest = ParsedSlideFile & {
+  target_count: number;
+  /** Question texts the parser should not repeat (used when regenerating a deck). */
+  avoid_questions?: string[];
+};
+
 /**
  * JSON error body the parser returns on failure, e.g. HTTP 503
  * {"detail": "AI question generation is temporarily unavailable.", "code": "AI_UNAVAILABLE"}.

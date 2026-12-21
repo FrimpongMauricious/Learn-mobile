@@ -10,6 +10,7 @@ import React, {
   useState,
 } from 'react';
 import { getUser, login as loginRequest, register as registerRequest } from '../api/backendApi';
+import { clearAllDeckCaches } from '../storage/deckCache';
 import { User } from '../types';
 
 const USER_ID_STORAGE_KEY = '@learn/userId';
@@ -108,6 +109,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   const logout = useCallback(async () => {
     await AsyncStorage.removeItem(USER_ID_STORAGE_KEY);
+    // The in-memory deck list is dropped by DecksProvider when userId becomes null.
+    await clearAllDeckCaches().catch((err) => {
+      if (__DEV__) {
+        console.log('[auth] could not clear deck cache', err);
+      }
+    });
     setUserId(null);
     setUser(null);
   }, []);

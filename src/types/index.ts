@@ -3,3 +3,4 @@ export * from './deck';
 export * from './question';
 export * from './parser';
 export * from './quiz';
+export * from './errors';

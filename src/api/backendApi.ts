@@ -2,6 +2,8 @@ import axios from 'axios';
 import {
   Deck,
   DeckCreatePayload,
+  DeckParsedContentResponse,
+  DeckRenamePayload,
   LoginPayload,
   Question,
   QuestionBulkCreatePayload,
@@ -42,7 +44,7 @@ export async function getDecksByUser(userId: string): Promise<Deck[]> {
   return data;
 }
 
-export async function getDeckQuestions(deckId: number): Promise<Question[]> {
+export async function getDeckQuestions(deckId: Deck['id']): Promise<Question[]> {
   const { data } = await backendClient.get<Question[]>(`/api/decks/${deckId}/questions`);
   return data;
 }
@@ -52,8 +54,45 @@ export async function createDeck(payload: DeckCreatePayload): Promise<Deck> {
   return data;
 }
 
+/** The /parse JSON the deck was created from, as a string. 409 if the deck has none stored. */
+export async function getDeckParsedContent(deckId: Deck['id'], userId: string): Promise<string> {
+  const { data } = await backendClient.get<DeckParsedContentResponse>(
+    `/api/decks/${deckId}/parsed-content`,
+    { params: { userId } }
+  );
+  return data.parsedContent;
+}
+
+/** Deletes the deck's questions and saves the given ones instead, in one transaction. */
+export async function replaceDeckQuestions(
+  deckId: Deck['id'],
+  userId: string,
+  payload: QuestionBulkCreatePayload
+): Promise<Question[]> {
+  const { data } = await backendClient.put<Question[]>(`/api/decks/${deckId}/questions`, payload, {
+    params: { userId },
+  });
+  return data;
+}
+
+export async function renameDeck(
+  deckId: Deck['id'],
+  userId: string,
+  payload: DeckRenamePayload
+): Promise<Deck> {
+  const { data } = await backendClient.patch<Deck>(`/api/decks/${deckId}`, payload, {
+    params: { userId },
+  });
+  return data;
+}
+
+/** Deletes the deck with its questions and quiz history. */
+export async function deleteDeck(deckId: Deck['id'], userId: string): Promise<void> {
+  await backendClient.delete(`/api/decks/${deckId}`, { params: { userId } });
+}
+
 export async function bulkCreateQuestions(
-  deckId: number,
+  deckId: Deck['id'],
   payload: QuestionBulkCreatePayload
 ): Promise<Question[]> {
   const { data } = await backendClient.post<Question[]>(
