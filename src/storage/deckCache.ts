@@ -1,11 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Deck } from '../types';
+import { Deck, QuizAttempt } from '../types';
 
 /** Per-user AsyncStorage copy of the Library's deck list, so it can be shown instantly on launch. */
 const KEY_PREFIX = '@learn/decks/';
 
 export interface DeckCacheEntry {
   decks: Deck[];
+  /** The user's quiz attempts (for best scores); missing in caches written before it was added. */
+  attempts: QuizAttempt[];
   /** Date.now() of the last successful fetch from the backend. */
   fetchedAt: number;
 }
@@ -26,6 +28,14 @@ function isDeckLike(value: unknown): value is Deck {
   );
 }
 
+function isAttemptLike(value: unknown): value is QuizAttempt {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const attempt = value as Record<string, unknown>;
+  return typeof attempt.deckId === 'string' && typeof attempt.score === 'number';
+}
+
 /** The stored entry, or null if there is none or it's unreadable (an unreadable one is removed). */
 export async function readDeckCache(userId: string): Promise<DeckCacheEntry | null> {
   const raw = await AsyncStorage.getItem(keyFor(userId));
@@ -41,7 +51,9 @@ export async function readDeckCache(userId: string): Promise<DeckCacheEntry | nu
       Array.isArray(entry.decks) &&
       entry.decks.every(isDeckLike)
     ) {
-      return { decks: entry.decks, fetchedAt: entry.fetchedAt };
+      const attempts =
+        Array.isArray(entry.attempts) && entry.attempts.every(isAttemptLike) ? entry.attempts : [];
+      return { decks: entry.decks, attempts, fetchedAt: entry.fetchedAt };
     }
   } catch {
     // Fall through: corrupt JSON.

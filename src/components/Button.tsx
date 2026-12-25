@@ -1,94 +1,126 @@
+import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  ViewStyle,
-} from 'react-native';
-import { colors } from '../theme/colors';
-import { spacing } from '../theme/spacing';
+import { ActivityIndicator, Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { useTheme } from '../context/ThemeContext';
+import { Palette } from '../theme/colors';
+import { radius, spacing } from '../theme/spacing';
+import { typography } from '../theme/typography';
+import { useThemedStyles } from '../theme/useThemedStyles';
 
-type Variant = 'primary' | 'secondary' | 'danger';
+export type ButtonVariant = 'primary' | 'secondary' | 'violet' | 'danger-outline' | 'danger';
+
+type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
 interface ButtonProps {
   title: string;
   onPress: () => void;
-  variant?: Variant;
+  variant?: ButtonVariant;
   disabled?: boolean;
   loading?: boolean;
-  style?: ViewStyle;
+  /** Icon shown before the title. */
+  icon?: IoniconName;
+  /** Icon shown after the title (e.g. an arrow). */
+  trailingIcon?: IoniconName;
+  /** 'compact' is a shorter pill (44 high) for inline actions such as Retry. */
+  size?: 'regular' | 'compact';
+  style?: StyleProp<ViewStyle>;
 }
 
+function variantColors(variant: ButtonVariant, colors: Palette) {
+  switch (variant) {
+    case 'primary':
+      return { bg: colors.accent, text: colors.onAccent, border: colors.accent };
+    case 'secondary':
+      return { bg: colors.surface, text: colors.text, border: colors.borderStrong };
+    case 'violet':
+      return { bg: colors.violet, text: colors.onViolet, border: colors.violet };
+    case 'danger-outline':
+      return { bg: 'transparent', text: colors.errorText, border: colors.errorBorder };
+    case 'danger':
+      return { bg: colors.errorBg, text: colors.errorText, border: colors.errorBorder };
+  }
+}
+
+/** Pill button. Primary = lime accent; see ButtonVariant for the rest. */
 export function Button({
   title,
   onPress,
   variant = 'primary',
   disabled = false,
   loading = false,
+  icon,
+  trailingIcon,
+  size = 'regular',
   style,
 }: ButtonProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
   const isDisabled = disabled || loading;
+  const palette = variantColors(variant, colors);
 
   return (
     <Pressable
       onPress={onPress}
       disabled={isDisabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
       style={({ pressed }) => [
         styles.base,
-        variantStyles[variant],
+        size === 'compact' && styles.compact,
+        { backgroundColor: palette.bg, borderColor: palette.border },
         isDisabled && styles.disabled,
         pressed && !isDisabled && styles.pressed,
         style,
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={variant === 'secondary' ? colors.primary : colors.text} />
+        <ActivityIndicator color={palette.text} />
       ) : (
-        <Text
-          style={[
-            styles.text,
-            variant === 'secondary' && styles.secondaryText,
-          ]}
-        >
-          {title}
-        </Text>
+        <View style={styles.content}>
+          {!!icon && <Ionicons name={icon} size={20} color={palette.text} />}
+          <Text
+            style={[styles.text, size === 'compact' && styles.compactText, { color: palette.text }]}
+            numberOfLines={1}
+          >
+            {title}
+          </Text>
+          {!!trailingIcon && <Ionicons name={trailingIcon} size={20} color={palette.text} />}
+        </View>
       )}
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () =>
+  StyleSheet.create({
   base: {
-    borderRadius: 10,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
+    minHeight: 56,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    paddingHorizontal: spacing.xxl,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 48,
   },
-  pressed: {
-    opacity: 0.75,
+  compact: {
+    minHeight: 44,
+    paddingHorizontal: spacing.xl,
   },
-  disabled: {
-    opacity: 0.5,
+  content: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   text: {
-    color: colors.text,
-    fontSize: 16,
-    fontWeight: '600',
+    ...typography.button,
   },
-  secondaryText: {
-    color: colors.primary,
+  compactText: {
+    ...typography.label,
+    fontFamily: typography.cardTitle.fontFamily,
+  },
+  pressed: {
+    opacity: 0.8,
+  },
+  disabled: {
+    opacity: 0.45,
   },
 });
-
-const variantStyles: Record<Variant, ViewStyle> = {
-  primary: { backgroundColor: colors.primary },
-  secondary: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: colors.primary,
-  },
-  danger: { backgroundColor: colors.error },
-};

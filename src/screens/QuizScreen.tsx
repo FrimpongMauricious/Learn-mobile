@@ -1,17 +1,23 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { createQuizAttempt } from '../api/backendApi';
-import { Button, ErrorBanner } from '../components';
+import { Button, DifficultyBadge, ErrorBanner, IconButton, ProgressBar } from '../components';
 import { useAuth } from '../context/AuthContext';
+import { useDecks } from '../context/DecksContext';
+import { useTheme } from '../context/ThemeContext';
 import { LibraryStackParamList } from '../navigation/types';
-import { colors } from '../theme/colors';
-import { spacing } from '../theme/spacing';
+import { Palette } from '../theme/colors';
+import { radius, screenPadding, spacing } from '../theme/spacing';
+import { typography } from '../theme/typography';
+import { useThemedStyles } from '../theme/useThemedStyles';
 import { AnswersByQuestionId, Question } from '../types';
 import { summarizeQuiz } from '../utils/quizScoring';
 
 type Props = NativeStackScreenProps<LibraryStackParamList, 'Quiz'>;
+
+const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
 function shuffle<T>(items: T[]): T[] {
   const result = [...items];
@@ -25,6 +31,10 @@ function shuffle<T>(items: T[]): T[] {
 export function QuizScreen({ route, navigation }: Props) {
   const { deckId, questions } = route.params;
   const { userId } = useAuth();
+  const { decks, recordAttempt } = useDecks();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
+  const deckTitle = decks?.find((d) => d.id === deckId)?.title ?? 'Quiz';
 
   const [orderedQuestions, setOrderedQuestions] = useState<Question[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -82,12 +92,14 @@ export function QuizScreen({ route, navigation }: Props) {
     const { results, score } = summarizeQuiz(orderedQuestions, answers);
     try {
       if (userId !== null) {
-        await createQuizAttempt({
+        const attempt = await createQuizAttempt({
           userId,
           deckId,
           score,
           answersJson: JSON.stringify(results),
         });
+        // Updates the Library's best score right away (and refreshes in the background).
+        recordAttempt(attempt);
       }
       // Lock stays held: this screen is being replaced, so Finish can't fire again.
       navigation.replace('QuizResult', {
@@ -122,33 +134,61 @@ export function QuizScreen({ route, navigation }: Props) {
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <View style={styles.header}>
-        <Text style={styles.progress}>
-          Question {currentIndex + 1} of {orderedQuestions.length}
-        </Text>
+        <View style={styles.topRow}>
+          <IconButton
+            icon="close"
+            variant="outlined"
+            onPress={() => navigation.goBack()}
+            accessibilityLabel="Close quiz"
+            size={22}
+          />
+          <Text style={styles.deckTitle} numberOfLines={1}>
+            {deckTitle}
+          </Text>
+          <Text style={styles.counter}>
+            {currentIndex + 1} / {orderedQuestions.length}
+          </Text>
+        </View>
+        <ProgressBar progress={(currentIndex + 1) / orderedQuestions.length} />
       </View>
 
-      <View style={styles.body}>
+      <ScrollView contentContainerStyle={styles.body}>
+        <DifficultyBadge difficulty={currentQuestion.difficulty} />
         <Text style={styles.questionText}>{currentQuestion.questionText}</Text>
 
-        {currentQuestion.options.map((option) => {
-          const isSelected = option === selectedOption;
-          return (
-            <Pressable
-              key={option}
-              onPress={() => handleSelectOption(option)}
-              style={[styles.option, isSelected && styles.optionSelected]}
-            >
-              <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>{option}</Text>
-            </Pressable>
-          );
-        })}
+        <View style={styles.options} accessibilityRole="radiogroup">
+          {currentQuestion.options.map((option, index) => {
+            const isSelected = option === selectedOption;
+            return (
+              <Pressable
+                key={option}
+                onPress={() => handleSelectOption(option)}
+                style={({ pressed }) => [
+                  styles.option,
+                  isSelected && styles.optionSelected,
+                  pressed && !isSelected && styles.optionPressed,
+                ]}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: isSelected }}
+              >
+                <View style={[styles.letter, isSelected && styles.letterSelected]}>
+                  <Text style={[styles.letterText, isSelected && styles.letterTextSelected]}>
+                    {OPTION_LETTERS[index] ?? String(index + 1)}
+                  </Text>
+                </View>
+                <Text style={styles.optionText}>{option}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
 
         {!!submitError && <ErrorBanner message={submitError} onRetry={finishQuiz} />}
-      </View>
+      </ScrollView>
 
       <View style={styles.footer}>
         <Button
-          title={isLastQuestion ? 'Finish' : 'Next'}
+          title={isLastQuestion ? 'Finish' : 'Next question'}
+          trailingIcon={isLastQuestion ? undefined : 'arrow-forward'}
           onPress={handleNext}
           disabled={selectedOption === null || isTransitioning}
           loading={isSubmitting}
@@ -158,51 +198,95 @@ export function QuizScreen({ route, navigation }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  header: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-  },
-  progress: {
-    color: colors.textMuted,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  body: {
-    flex: 1,
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  questionText: {
-    color: colors.text,
-    fontSize: 20,
-    fontWeight: '700',
-    marginBottom: spacing.md,
-  },
-  option: {
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    padding: spacing.md,
-  },
-  optionSelected: {
-    borderColor: colors.primary,
-    borderWidth: 2,
-  },
-  optionText: {
-    color: colors.text,
-    fontSize: 15,
-  },
-  optionTextSelected: {
-    color: colors.primary,
-    fontWeight: '600',
-  },
-  footer: {
-    padding: spacing.lg,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.bg,
+    },
+    header: {
+      paddingHorizontal: screenPadding.default,
+      paddingTop: spacing.sm,
+      gap: spacing.md,
+    },
+    topRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    deckTitle: {
+      ...typography.cardTitle,
+      flex: 1,
+      color: colors.text,
+    },
+    counter: {
+      ...typography.cardTitle,
+      color: colors.textMuted,
+    },
+    body: {
+      paddingHorizontal: screenPadding.default,
+      paddingTop: spacing.xxl,
+      paddingBottom: spacing.xxl,
+      gap: spacing.lg,
+    },
+    questionText: {
+      ...typography.question,
+      color: colors.text,
+      marginBottom: spacing.sm,
+    },
+    options: {
+      gap: spacing.md,
+    },
+    option: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      minHeight: 64,
+      backgroundColor: colors.surface,
+      borderWidth: 2,
+      borderColor: colors.border,
+      borderRadius: radius.option,
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.lg,
+    },
+    optionSelected: {
+      backgroundColor: colors.selectedBg,
+      borderColor: colors.selectedBorder,
+    },
+    optionPressed: {
+      backgroundColor: colors.surfaceAlt,
+    },
+    letter: {
+      width: 32,
+      height: 32,
+      borderRadius: 10,
+      backgroundColor: colors.surfaceAlt,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    letterSelected: {
+      backgroundColor: colors.accent,
+    },
+    letterText: {
+      ...typography.cardTitle,
+      fontSize: 15,
+      color: colors.textSoft,
+    },
+    letterTextSelected: {
+      color: colors.onAccent,
+    },
+    optionText: {
+      ...typography.body,
+      fontSize: 16,
+      lineHeight: 22,
+      flex: 1,
+      color: colors.text,
+    },
+    footer: {
+      paddingHorizontal: screenPadding.default,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.md,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+    },
+  });

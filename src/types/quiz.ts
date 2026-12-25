@@ -31,4 +31,6 @@ export interface QuizAttempt {
   score: number;
   answersJson: string;
   createdAt?: string;
+  /** ISO timestamp from the backend. */
+  completedAt?: string;
 }

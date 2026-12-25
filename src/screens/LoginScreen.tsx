@@ -1,17 +1,20 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, TextField } from '../components';
+import { BrandMark, Button, ErrorBanner, TextField } from '../components';
 import { useAuth } from '../context/AuthContext';
 import { AuthStackParamList } from '../navigation/types';
-import { colors } from '../theme/colors';
-import { spacing } from '../theme/spacing';
+import { Palette } from '../theme/colors';
+import { MIN_TOUCH, screenPadding, spacing } from '../theme/spacing';
+import { typography } from '../theme/typography';
+import { useThemedStyles } from '../theme/useThemedStyles';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Login'>;
 
 export function LoginScreen({ navigation }: Props) {
   const { login } = useAuth();
+  const styles = useThemedStyles(makeAuthStyles);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -31,86 +34,101 @@ export function LoginScreen({ navigation }: Props) {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      <View style={styles.content}>
-        <Text style={styles.title}>Learn</Text>
-        <Text style={styles.subtitle}>Log in to continue</Text>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <BrandMark />
+          <Text style={styles.heading}>Your slides, turned into a game.</Text>
+          <Text style={styles.subtitle}>Log in to keep studying.</Text>
 
-        <TextField
-          label="Email"
-          value={email}
-          onChangeText={setEmail}
-          placeholder="you@example.com"
-          keyboardType="email-address"
-          autoCapitalize="none"
-        />
-        <TextField
-          label="Password"
-          value={password}
-          onChangeText={setPassword}
-          placeholder="••••••••"
-          secureTextEntry
-          autoCapitalize="none"
-        />
+          <TextField
+            label="Email"
+            value={email}
+            onChangeText={setEmail}
+            placeholder="you@school.edu"
+            keyboardType="email-address"
+            autoCapitalize="none"
+          />
+          <TextField
+            label="Password"
+            value={password}
+            onChangeText={setPassword}
+            placeholder="At least 8 characters"
+            secureTextEntry
+            autoCapitalize="none"
+          />
 
-        {!!error && <Text style={styles.error}>{error}</Text>}
+          {!!error && <ErrorBanner variant="inline" message={error} />}
 
-        <Button
-          title="Log in"
-          onPress={handleSubmit}
-          disabled={!email || !password}
-          loading={isSubmitting}
-          style={styles.submitButton}
-        />
+          <Button
+            title="Log in"
+            onPress={handleSubmit}
+            disabled={!email || !password}
+            loading={isSubmitting}
+            style={styles.submitButton}
+          />
 
-        <Pressable onPress={() => navigation.navigate('Register')} style={styles.linkRow}>
-          <Text style={styles.linkText}>
-            Don&apos;t have an account? <Text style={styles.linkAccent}>Sign up</Text>
-          </Text>
-        </Pressable>
-      </View>
+          <View style={styles.footer}>
+            <Pressable
+              onPress={() => navigation.navigate('Register')}
+              style={styles.linkRow}
+              accessibilityRole="link"
+            >
+              <Text style={styles.linkText}>
+                New here? <Text style={styles.linkAccent}>Create an account</Text>
+              </Text>
+            </Pressable>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  content: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.xl,
-  },
-  title: {
-    color: colors.text,
-    fontSize: 32,
-    fontWeight: '700',
-    marginBottom: spacing.xs,
-  },
-  subtitle: {
-    color: colors.textMuted,
-    fontSize: 15,
-    marginBottom: spacing.xxl,
-  },
-  error: {
-    color: colors.error,
-    fontSize: 13,
-    marginBottom: spacing.md,
-  },
-  submitButton: {
-    marginTop: spacing.sm,
-  },
-  linkRow: {
-    marginTop: spacing.xl,
-    alignItems: 'center',
-  },
-  linkText: {
-    color: colors.textMuted,
-    fontSize: 14,
-  },
-  linkAccent: {
-    color: colors.primary,
-    fontWeight: '600',
-  },
-});
+export const makeAuthStyles = (colors: Palette) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.bg,
+    },
+    flex: {
+      flex: 1,
+    },
+    content: {
+      flexGrow: 1,
+      paddingHorizontal: screenPadding.auth,
+      paddingTop: spacing.xxxl,
+      paddingBottom: spacing.xxl,
+    },
+    heading: {
+      ...typography.heroTitle,
+      color: colors.text,
+      marginTop: spacing.xxxl + spacing.lg,
+      marginBottom: spacing.sm,
+    },
+    subtitle: {
+      ...typography.bodyRegular,
+      color: colors.textMuted,
+      marginBottom: spacing.xxxl,
+    },
+    submitButton: {
+      marginTop: spacing.sm,
+    },
+    footer: {
+      flexGrow: 1,
+      justifyContent: 'flex-end',
+      marginTop: spacing.xxl,
+    },
+    linkRow: {
+      minHeight: MIN_TOUCH,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    linkText: {
+      ...typography.body,
+      color: colors.textMuted,
+    },
+    linkAccent: {
+      fontFamily: typography.button.fontFamily,
+      color: colors.accentText,
+    },
+  });

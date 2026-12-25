@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import * as DocumentPicker from 'expo-document-picker';
 import React, { useEffect, useRef, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { bulkCreateQuestions, createDeck } from '../api/backendApi';
@@ -14,18 +15,22 @@ import {
 } from '../api/parserApi';
 import {
   Button,
-  Card,
   ErrorBanner,
   InfoBanner,
   LoadingOverlay,
   QuestionCountPicker,
+  SegmentedControl,
+  SegmentOption,
   TextField,
 } from '../components';
 import { useAuth } from '../context/AuthContext';
 import { useDecks } from '../context/DecksContext';
 import { AppTabParamList } from '../navigation/types';
-import { colors } from '../theme/colors';
-import { spacing } from '../theme/spacing';
+import { useTheme } from '../context/ThemeContext';
+import { Palette } from '../theme/colors';
+import { MIN_TOUCH, radius, screenPadding, spacing } from '../theme/spacing';
+import { typography } from '../theme/typography';
+import { useThemedStyles } from '../theme/useThemedStyles';
 import {
   Deck,
   GenerateQuestionsResponse,
@@ -103,9 +108,39 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+const LEVEL_OPTIONS: SegmentOption<Level>[] = [
+  { value: 'SECONDARY', label: 'Secondary' },
+  { value: 'TERTIARY', label: 'Tertiary' },
+];
+
+/** "PDF" / "PowerPoint" / "Word" / "Image", from the MIME type or the file extension. */
+function fileTypeLabel(file: PickedFile): string {
+  const mime = file.mimeType ?? '';
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  if (mime === 'application/pdf' || ext === 'pdf') {
+    return 'PDF';
+  }
+  if (mime.includes('presentation') || ext === 'pptx') {
+    return 'PowerPoint';
+  }
+  if (mime.includes('wordprocessing') || ext === 'docx') {
+    return 'Word';
+  }
+  if (mime.startsWith('image/') || ['png', 'jpg', 'jpeg'].includes(ext)) {
+    return 'Image';
+  }
+  return ext ? ext.toUpperCase() : 'File';
+}
+
+function fileIconFor(file: PickedFile): React.ComponentProps<typeof Ionicons>['name'] {
+  return fileTypeLabel(file) === 'Image' ? 'image-outline' : 'document-text-outline';
+}
+
 export function UploadScreen({ navigation }: Props) {
   const { userId } = useAuth();
   const { upsertDeck } = useDecks();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
 
   const [pickedFile, setPickedFile] = useState<PickedFile | null>(null);
   const [title, setTitle] = useState('');
@@ -333,49 +368,43 @@ export function UploadScreen({ navigation }: Props) {
     return <LoadingOverlay message={getStepLabel(uiState.step, targetCountRef.current)} />;
   }
 
+  const errorScreen = (message: string, onRetry: () => void) => (
+    <SafeAreaView style={[styles.container, styles.centered]} edges={['top']}>
+      <ErrorBanner message={message} onRetry={onRetry} />
+    </SafeAreaView>
+  );
+
   if (uiState.phase === 'no_questions') {
-    return (
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <ErrorBanner
-          message="Couldn't generate questions from this file. Try one with more text content."
-          onRetry={resetToForm}
-        />
-      </SafeAreaView>
+    return errorScreen(
+      "Couldn't generate questions from this file. Try one with more text content.",
+      resetToForm
     );
   }
 
   if (uiState.phase === 'parse_rejected') {
-    return (
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <ErrorBanner message={uiState.message} onRetry={resetToForm} />
-      </SafeAreaView>
-    );
+    return errorScreen(uiState.message, resetToForm);
   }
 
   if (uiState.phase === 'ai_unavailable') {
     // Retry re-runs only the generate step, reusing parsedFileRef from the earlier parse.
-    return (
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <ErrorBanner
-          message="AI question generation is temporarily unavailable. Please try again later."
-          onRetry={() => runFlow(uiState.step)}
-        />
-      </SafeAreaView>
+    const step = uiState.step;
+    return errorScreen('AI question generation is temporarily unavailable. Please try again later.', () =>
+      runFlow(step)
     );
   }
 
   if (uiState.phase === 'error') {
-    return (
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <ErrorBanner message={`${STEP_ERROR_NAMES[uiState.step]}: ${uiState.message}`} onRetry={() => runFlow(uiState.step)} />
-      </SafeAreaView>
-    );
+    const step = uiState.step;
+    return errorScreen(`${STEP_ERROR_NAMES[step]}: ${uiState.message}`, () => runFlow(step));
   }
 
   if (uiState.phase === 'success') {
     return (
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      <SafeAreaView style={styles.container} edges={['top']}>
         <View style={styles.successContainer}>
+          <View style={styles.successIcon}>
+            <Ionicons name="checkmark" size={36} color={colors.onAccent} />
+          </View>
           <Text style={styles.successTitle}>Deck ready!</Text>
           <Text style={styles.successSubtitle}>{uiState.totalQuestions} questions generated.</Text>
 
@@ -384,7 +413,8 @@ export function UploadScreen({ navigation }: Props) {
           )}
 
           <Button
-            title="Take Quiz Now"
+            title="Take quiz now"
+            trailingIcon="arrow-forward"
             onPress={() =>
               navigation.navigate('LibraryTab', {
                 screen: 'Quiz',
@@ -394,7 +424,7 @@ export function UploadScreen({ navigation }: Props) {
             style={styles.successButton}
           />
           <Button
-            title="Back to Library"
+            title="Back to library"
             variant="secondary"
             onPress={() => {
               setUiState({ phase: 'form' });
@@ -412,153 +442,220 @@ export function UploadScreen({ navigation }: Props) {
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.heading}>Upload lecture slides</Text>
+        <Text style={styles.heading}>New deck</Text>
+        <Text style={styles.subheading}>Upload a file and we'll turn it into a quiz.</Text>
 
-        <Pressable onPress={handlePickFile}>
-          <Card style={styles.filePickerCard}>
-            {pickedFile ? (
-              <>
-                <Text style={styles.fileName} numberOfLines={1} ellipsizeMode="middle">
-                  {pickedFile.name}
-                </Text>
-                <Text style={styles.fileSize}>{formatFileSize(pickedFile.size)}</Text>
-              </>
-            ) : (
-              <Text style={styles.filePickerLabel}>Choose file</Text>
-            )}
-          </Card>
-        </Pressable>
+        {pickedFile ? (
+          <View style={styles.fileCard}>
+            <View style={styles.fileIconSquare}>
+              <Ionicons name={fileIconFor(pickedFile)} size={24} color={colors.fileIcon} />
+            </View>
+            <View style={styles.flexText}>
+              <Text style={styles.fileName} numberOfLines={1} ellipsizeMode="middle">
+                {pickedFile.name}
+              </Text>
+              <Text style={styles.fileMeta} numberOfLines={1}>
+                {fileTypeLabel(pickedFile)} · {formatFileSize(pickedFile.size)}
+              </Text>
+            </View>
+            <Pressable
+              onPress={handlePickFile}
+              hitSlop={8}
+              style={styles.changeButton}
+              accessibilityRole="button"
+              accessibilityLabel="Change file"
+            >
+              <Text style={styles.changeText}>Change</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Pressable
+            onPress={handlePickFile}
+            style={({ pressed }) => [styles.dropZone, pressed && styles.dropZonePressed]}
+            accessibilityRole="button"
+          >
+            <View style={styles.dropIconSquare}>
+              <Ionicons name="cloud-upload-outline" size={28} color={colors.accentText} />
+            </View>
+            <Text style={styles.dropTitle}>Choose a file</Text>
+            <Text style={styles.dropBody}>PDF, PowerPoint, Word, PNG or JPG</Text>
+          </Pressable>
+        )}
 
-        {!!pickerError && <Text style={styles.pickerErrorText}>{pickerError}</Text>}
+        {!!pickerError && <ErrorBanner variant="inline" message={pickerError} style={styles.pickerError} />}
 
-        <TextField label="Deck title" value={title} onChangeText={setTitle} placeholder="e.g. Cell Biology Ch. 4" maxLength={200} />
+        <TextField label="Title" value={title} onChangeText={setTitle} placeholder="e.g. Cell Biology Ch. 4" maxLength={200} />
         <TextField label="Subject" value={subject} onChangeText={setSubject} placeholder="e.g. Biology" maxLength={100} />
 
-        <Text style={styles.levelLabel}>Level</Text>
-        <View style={styles.levelRow}>
-          {(['SECONDARY', 'TERTIARY'] as const).map((option) => (
-            <Pressable
-              key={option}
-              onPress={() => setLevel(option)}
-              style={[styles.levelOption, level === option && styles.levelOptionSelected]}
-            >
-              <Text style={[styles.levelOptionText, level === option && styles.levelOptionTextSelected]}>
-                {option}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        <Text style={styles.fieldLabel}>Level</Text>
+        <SegmentedControl options={LEVEL_OPTIONS} value={level} onChange={setLevel} style={styles.levelControl} />
 
         <QuestionCountPicker value={questionCount} onChange={handleQuestionCountChange} />
+      </ScrollView>
 
+      <View style={styles.bottomBar}>
         <Button
-          title="Generate Quiz"
+          title={targetCount !== null ? `Generate ${targetCount} questions` : 'Generate questions'}
+          icon="sparkles"
           onPress={handleGenerate}
           disabled={!isFormValid}
-          style={styles.generateButton}
         />
-      </ScrollView>
+      </View>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  content: {
-    flexGrow: 1,
-    padding: spacing.lg,
-  },
-  heading: {
-    color: colors.text,
-    fontSize: 22,
-    fontWeight: '700',
-    marginBottom: spacing.lg,
-  },
-  filePickerCard: {
-    alignItems: 'center',
-    marginBottom: spacing.lg,
-    paddingVertical: spacing.xl,
-  },
-  filePickerLabel: {
-    color: colors.primary,
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  fileName: {
-    color: colors.text,
-    fontSize: 15,
-    fontWeight: '600',
-    maxWidth: '100%',
-  },
-  fileSize: {
-    color: colors.textMuted,
-    fontSize: 13,
-    marginTop: spacing.xs,
-  },
-  pickerErrorText: {
-    color: colors.error,
-    fontSize: 13,
-    marginBottom: spacing.md,
-  },
-  levelLabel: {
-    color: colors.textMuted,
-    fontSize: 13,
-    marginBottom: spacing.xs,
-  },
-  levelRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginBottom: spacing.xl,
-  },
-  levelOption: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    paddingVertical: spacing.md,
-    alignItems: 'center',
-  },
-  levelOptionSelected: {
-    borderColor: colors.primary,
-    borderWidth: 2,
-  },
-  levelOptionText: {
-    color: colors.textMuted,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  levelOptionTextSelected: {
-    color: colors.primary,
-  },
-  successNotice: {
-    width: '100%',
-  },
-  generateButton: {
-    marginTop: spacing.sm,
-  },
-  successContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-    gap: spacing.md,
-  },
-  successTitle: {
-    color: colors.text,
-    fontSize: 24,
-    fontWeight: '700',
-  },
-  successSubtitle: {
-    color: colors.textMuted,
-    fontSize: 15,
-    marginBottom: spacing.lg,
-  },
-  successButton: {
-    width: '100%',
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.bg,
+    },
+    centered: {
+      justifyContent: 'center',
+      paddingHorizontal: screenPadding.default,
+    },
+    content: {
+      paddingHorizontal: screenPadding.default,
+      paddingTop: spacing.lg,
+      paddingBottom: spacing.xxl,
+    },
+    heading: {
+      ...typography.screenTitle,
+      color: colors.text,
+    },
+    subheading: {
+      ...typography.bodyRegular,
+      color: colors.textMuted,
+      marginTop: spacing.xs,
+      marginBottom: spacing.xl,
+    },
+    dropZone: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: spacing.xxxl,
+      paddingHorizontal: spacing.xl,
+      borderRadius: radius.card,
+      borderWidth: 2,
+      borderStyle: 'dashed',
+      borderColor: colors.borderStrong,
+      backgroundColor: colors.surface,
+      marginBottom: spacing.xl,
+      gap: spacing.sm,
+    },
+    dropZonePressed: {
+      backgroundColor: colors.surfaceAlt,
+    },
+    dropIconSquare: {
+      width: 56,
+      height: 56,
+      borderRadius: radius.option,
+      backgroundColor: colors.selectedBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: spacing.xs,
+    },
+    dropTitle: {
+      ...typography.sectionTitle,
+      color: colors.text,
+    },
+    dropBody: {
+      ...typography.small,
+      color: colors.textMuted,
+      textAlign: 'center',
+    },
+    fileCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      padding: spacing.lg,
+      borderRadius: radius.card,
+      borderWidth: 2,
+      borderStyle: 'dashed',
+      borderColor: colors.borderStrong,
+      backgroundColor: colors.surface,
+      marginBottom: spacing.xl,
+    },
+    fileIconSquare: {
+      width: 48,
+      height: 48,
+      borderRadius: radius.tile,
+      backgroundColor: colors.fileIconBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    flexText: {
+      flex: 1,
+    },
+    fileName: {
+      ...typography.cardTitle,
+      color: colors.text,
+    },
+    fileMeta: {
+      ...typography.small,
+      color: colors.textMuted,
+      marginTop: 2,
+    },
+    changeButton: {
+      minHeight: MIN_TOUCH,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.xs,
+    },
+    changeText: {
+      ...typography.cardTitle,
+      fontSize: 15,
+      color: colors.accentText,
+    },
+    pickerError: {
+      marginTop: -spacing.sm,
+    },
+    fieldLabel: {
+      ...typography.label,
+      color: colors.textSoft,
+      marginBottom: spacing.sm,
+    },
+    levelControl: {
+      marginBottom: spacing.xl,
+    },
+    bottomBar: {
+      paddingHorizontal: screenPadding.default,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.md,
+      backgroundColor: colors.bg,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+    },
+    successContainer: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: screenPadding.default,
+      gap: spacing.md,
+    },
+    successIcon: {
+      width: 72,
+      height: 72,
+      borderRadius: radius.pill,
+      backgroundColor: colors.accent,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: spacing.sm,
+    },
+    successTitle: {
+      ...typography.screenTitle,
+      color: colors.text,
+    },
+    successSubtitle: {
+      ...typography.bodyRegular,
+      color: colors.textMuted,
+      marginBottom: spacing.lg,
+    },
+    successNotice: {
+      width: '100%',
+    },
+    successButton: {
+      width: '100%',
+    },
+  });

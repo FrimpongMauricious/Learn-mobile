@@ -1,32 +1,44 @@
+import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { StyleSheet, Text, View, ViewStyle } from 'react-native';
-import { colors } from '../theme/colors';
-import { spacing } from '../theme/spacing';
+import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { useTheme } from '../context/ThemeContext';
+import { Palette } from '../theme/colors';
+import { radius, spacing } from '../theme/spacing';
+import { typography } from '../theme/typography';
+import { useThemedStyles } from '../theme/useThemedStyles';
 
 interface InfoBannerProps {
   message: string;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }
 
-/** A neutral notice (not an error), styled like ErrorBanner but in the primary color. */
+/** A neutral notice (not an error): selectedBg panel with an info icon. */
 export function InfoBanner({ message, style }: InfoBannerProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
   return (
     <View style={[styles.container, style]}>
+      <Ionicons name="information-circle" size={22} color={colors.accentText} />
       <Text style={styles.text}>{message}</Text>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.primary,
-    borderRadius: 10,
-    padding: spacing.lg,
-  },
-  text: {
-    color: colors.text,
-    fontSize: 14,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    container: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.md,
+      backgroundColor: colors.selectedBg,
+      borderWidth: 1,
+      borderColor: colors.selectedBorder,
+      borderRadius: radius.card,
+      padding: spacing.lg,
+    },
+    text: {
+      ...typography.body,
+      flex: 1,
+      color: colors.text,
+    },
+  });

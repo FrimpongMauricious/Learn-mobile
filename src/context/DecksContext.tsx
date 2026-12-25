@@ -8,14 +8,49 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { getDecksByUser } from '../api/backendApi';
+import { getDecksByUser, getQuizAttemptsByUser } from '../api/backendApi';
 import { describeBackendError } from '../api/errors';
 import { readDeckCache, writeDeckCache } from '../storage/deckCache';
-import { Deck } from '../types';
+import { Deck, QuizAttempt } from '../types';
 import { useAuth } from './AuthContext';
 
 /** Library refetches on focus only when its data is older than this. */
 const STALE_AFTER_MS = 60_000;
+
+export interface BestScore {
+  score: number;
+  total: number;
+}
+
+/** Number of answers recorded in an attempt, or null if answersJson can't be read. */
+function attemptTotal(attempt: QuizAttempt): number | null {
+  try {
+    const parsed: unknown = JSON.parse(attempt.answersJson);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed.length : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Best attempt per deck id: highest score ratio, ties broken by the higher raw score. */
+function computeBestScores(attempts: QuizAttempt[], decks: Deck[] | null): Record<string, BestScore> {
+  const questionCounts = new Map((decks ?? []).map((d) => [d.id, d.questionCount]));
+  const best: Record<string, BestScore> = {};
+  for (const attempt of attempts) {
+    const total = attemptTotal(attempt) ?? questionCounts.get(attempt.deckId) ?? 0;
+    if (total <= 0) {
+      continue;
+    }
+    const score = Math.max(0, Math.min(attempt.score, total));
+    const current = best[attempt.deckId];
+    const ratio = score / total;
+    const currentRatio = current ? current.score / current.total : -1;
+    if (!current || ratio > currentRatio || (ratio === currentRatio && score > current.score)) {
+      best[attempt.deckId] = { score, total };
+    }
+  }
+  return best;
+}
 
 interface DecksContextValue {
   /** The user's decks, newest first; null until something is cached or fetched (first ever load). */
@@ -36,6 +71,12 @@ interface DecksContextValue {
   updateDeck: (deckId: Deck['id'], changes: Partial<Deck>) => void;
   /** Removes a deck, then refreshes in the background. */
   removeDeck: (deckId: Deck['id']) => void;
+  /** The user's quiz attempts, fetched and cached alongside the decks. */
+  attempts: QuizAttempt[];
+  /** Best score per deck id; a deck with no attempts has no entry. */
+  bestScores: Record<string, BestScore>;
+  /** Adds a just-saved attempt so best scores update immediately, then refreshes in the background. */
+  recordAttempt: (attempt: QuizAttempt) => void;
 }
 
 const DecksContext = createContext<DecksContextValue | undefined>(undefined);
@@ -47,10 +88,12 @@ export function DecksProvider({ children }: PropsWithChildren) {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [initialError, setInitialError] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [attempts, setAttempts] = useState<QuizAttempt[]>([]);
 
   // Refs mirror state so async callbacks see current values.
   const userIdRef = useRef<string | null>(userId);
   const decksRef = useRef<Deck[] | null>(null);
+  const attemptsRef = useRef<QuizAttempt[]>([]);
   const fetchedAtRef = useRef<number | null>(null);
   // Every fetch gets a number; only the newest one may apply its result.
   const requestSeqRef = useRef(0);
@@ -61,8 +104,17 @@ export function DecksProvider({ children }: PropsWithChildren) {
     setDecks(next);
   }, []);
 
+  const applyAttempts = useCallback((next: QuizAttempt[]) => {
+    attemptsRef.current = next;
+    setAttempts(next);
+  }, []);
+
   const persist = useCallback((forUser: string, next: Deck[]) => {
-    writeDeckCache(forUser, { decks: next, fetchedAt: fetchedAtRef.current ?? 0 }).catch((err) => {
+    writeDeckCache(forUser, {
+      decks: next,
+      attempts: attemptsRef.current,
+      fetchedAt: fetchedAtRef.current ?? 0,
+    }).catch((err) => {
       if (__DEV__) {
         console.log('[decks] could not save cache', err);
       }
@@ -78,11 +130,23 @@ export function DecksProvider({ children }: PropsWithChildren) {
     inFlightRef.current = true;
     setIsRefreshing(true);
     try {
-      const fetched = await getDecksByUser(forUser);
+      // Attempts are fetched alongside; if only they fail, the previous attempts are kept.
+      const [fetched, attemptsResult] = await Promise.all([
+        getDecksByUser(forUser),
+        getQuizAttemptsByUser(forUser).then(
+          (value) => ({ ok: true as const, value }),
+          (error: unknown) => ({ ok: false as const, error })
+        ),
+      ]);
       if (seq !== requestSeqRef.current || userIdRef.current !== forUser) {
         return; // A newer fetch started, or the user logged out.
       }
       fetchedAtRef.current = Date.now();
+      if (attemptsResult.ok) {
+        applyAttempts(attemptsResult.value);
+      } else if (__DEV__) {
+        console.log('[decks] could not fetch quiz attempts', attemptsResult.error);
+      }
       applyDecks(fetched);
       setInitialError(null);
       setRefreshError(null);
@@ -103,7 +167,7 @@ export function DecksProvider({ children }: PropsWithChildren) {
         setIsRefreshing(false);
       }
     }
-  }, [applyDecks, persist]);
+  }, [applyDecks, applyAttempts, persist]);
 
   const refreshIfStale = useCallback(() => {
     if (inFlightRef.current) {
@@ -122,6 +186,7 @@ export function DecksProvider({ children }: PropsWithChildren) {
     inFlightRef.current = false;
     fetchedAtRef.current = null;
     applyDecks(null);
+    applyAttempts([]);
     setIsRefreshing(false);
     setInitialError(null);
     setRefreshError(null);
@@ -137,6 +202,7 @@ export function DecksProvider({ children }: PropsWithChildren) {
           return;
         }
         fetchedAtRef.current = entry.fetchedAt;
+        applyAttempts(entry.attempts);
         applyDecks(entry.decks);
       })
       .catch((err) => {
@@ -152,7 +218,7 @@ export function DecksProvider({ children }: PropsWithChildren) {
     return () => {
       cancelled = true;
     };
-  }, [userId, applyDecks, refreshIfStale]);
+  }, [userId, applyDecks, applyAttempts, refreshIfStale]);
 
   /** Applies a local change to the list, saves it, then refetches in the background. */
   const mutate = useCallback(
@@ -185,6 +251,23 @@ export function DecksProvider({ children }: PropsWithChildren) {
     [mutate]
   );
 
+  const recordAttempt = useCallback(
+    (attempt: QuizAttempt) => {
+      const forUser = userIdRef.current;
+      if (forUser === null) {
+        return;
+      }
+      applyAttempts([attempt, ...attemptsRef.current.filter((a) => a.id !== attempt.id)]);
+      if (decksRef.current !== null) {
+        persist(forUser, decksRef.current);
+      }
+      refresh();
+    },
+    [applyAttempts, persist, refresh]
+  );
+
+  const bestScores = useMemo(() => computeBestScores(attempts, decks), [attempts, decks]);
+
   const value = useMemo<DecksContextValue>(
     () => ({
       decks,
@@ -196,8 +279,24 @@ export function DecksProvider({ children }: PropsWithChildren) {
       upsertDeck,
       updateDeck,
       removeDeck,
+      attempts,
+      bestScores,
+      recordAttempt,
     }),
-    [decks, isRefreshing, initialError, refreshError, refresh, refreshIfStale, upsertDeck, updateDeck, removeDeck]
+    [
+      decks,
+      isRefreshing,
+      initialError,
+      refreshError,
+      refresh,
+      refreshIfStale,
+      upsertDeck,
+      updateDeck,
+      removeDeck,
+      attempts,
+      bestScores,
+      recordAttempt,
+    ]
   );
 
   return <DecksContext.Provider value={value}>{children}</DecksContext.Provider>;

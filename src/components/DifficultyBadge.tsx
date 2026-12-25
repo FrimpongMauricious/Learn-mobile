@@ -1,38 +1,22 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { colors } from '../theme/colors';
+import { useTheme } from '../context/ThemeContext';
 import { Difficulty } from '../types';
+import { Badge } from './Badge';
 
 interface DifficultyBadgeProps {
   difficulty: Difficulty;
 }
 
-const badgeColors: Record<Difficulty, string> = {
-  EASY: colors.success,
-  MEDIUM: colors.primary,
-  HARD: colors.error,
-};
-
+/** EASY / MEDIUM / HARD in the palette's difficulty colours. */
 export function DifficultyBadge({ difficulty }: DifficultyBadgeProps) {
-  const color = badgeColors[difficulty];
+  const { colors } = useTheme();
+  const palettes: Record<Difficulty, { color: string; bg: string }> = {
+    EASY: { color: colors.easy, bg: colors.successBg },
+    MEDIUM: { color: colors.medium, bg: colors.mediumBg },
+    HARD: { color: colors.hard, bg: colors.errorBg },
+  };
+  // Unknown values (e.g. old data) fall back to the neutral medium colours instead of crashing.
+  const palette = palettes[difficulty] ?? palettes.MEDIUM;
 
-  return (
-    <View style={[styles.badge, { borderColor: color }]}>
-      <Text style={[styles.text, { color }]}>{difficulty}</Text>
-    </View>
-  );
+  return <Badge label={difficulty} color={palette.color} backgroundColor={palette.bg} />;
 }
-
-const styles = StyleSheet.create({
-  badge: {
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    alignSelf: 'flex-start',
-  },
-  text: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-});

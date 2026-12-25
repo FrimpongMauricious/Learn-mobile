@@ -1,7 +1,10 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { colors } from '../theme/colors';
+import { useTheme } from '../context/ThemeContext';
+import { Palette } from '../theme/colors';
 import { spacing } from '../theme/spacing';
+import { typography } from '../theme/typography';
+import { useThemedStyles } from '../theme/useThemedStyles';
 
 interface LoadingOverlayProps {
   message?: string;
@@ -9,28 +12,32 @@ interface LoadingOverlayProps {
 }
 
 export function LoadingOverlay({ message, fullScreen = true }: LoadingOverlayProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
   return (
-    <View style={[styles.container, fullScreen && styles.fullScreen]}>
-      <ActivityIndicator size="large" color={colors.primary} />
+    <View style={[styles.container, fullScreen && styles.fullScreen]} accessibilityRole="progressbar">
+      <ActivityIndicator size="large" color={colors.progress} />
       {!!message && <Text style={styles.message}>{message}</Text>}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-  },
-  fullScreen: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  message: {
-    marginTop: spacing.md,
-    color: colors.textMuted,
-    fontSize: 14,
-    textAlign: 'center',
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    container: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: spacing.xxl,
+    },
+    fullScreen: {
+      flex: 1,
+      backgroundColor: colors.bg,
+    },
+    message: {
+      ...typography.body,
+      marginTop: spacing.lg,
+      color: colors.textMuted,
+      textAlign: 'center',
+      maxWidth: 320,
+    },
+  });

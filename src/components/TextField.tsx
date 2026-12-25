@@ -1,16 +1,23 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   KeyboardTypeOptions,
+  ReturnKeyTypeOptions,
+  StyleProp,
   StyleSheet,
   Text,
   TextInput,
   View,
+  ViewStyle,
 } from 'react-native';
-import { colors } from '../theme/colors';
-import { spacing } from '../theme/spacing';
+import { useTheme } from '../context/ThemeContext';
+import { Palette } from '../theme/colors';
+import { radius, spacing } from '../theme/spacing';
+import { typography } from '../theme/typography';
+import { useThemedStyles } from '../theme/useThemedStyles';
 
 interface TextFieldProps {
-  label: string;
+  /** Shown above the input. Omit for a bare input (e.g. inside a dialog). */
+  label?: string;
   value: string;
   onChangeText: (text: string) => void;
   placeholder?: string;
@@ -19,8 +26,15 @@ interface TextFieldProps {
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   error?: string;
   maxLength?: number;
+  editable?: boolean;
+  autoFocus?: boolean;
+  selectTextOnFocus?: boolean;
+  returnKeyType?: ReturnKeyTypeOptions;
+  onSubmitEditing?: () => void;
+  style?: StyleProp<ViewStyle>;
 }
 
+/** Label above a 52-high input; the border turns selectedBorder while focused. */
 export function TextField({
   label,
   value,
@@ -31,51 +45,83 @@ export function TextField({
   autoCapitalize = 'sentences',
   error,
   maxLength,
+  editable = true,
+  autoFocus,
+  selectTextOnFocus,
+  returnKeyType,
+  onSubmitEditing,
+  style,
 }: TextFieldProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
+  const [isFocused, setIsFocused] = useState(false);
+
   return (
-    <View style={styles.container}>
-      <Text style={styles.label}>{label}</Text>
+    <View style={[styles.container, style]}>
+      {!!label && <Text style={styles.label}>{label}</Text>}
       <TextInput
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={colors.textMuted}
+        placeholderTextColor={colors.placeholder}
         secureTextEntry={secureTextEntry}
         keyboardType={keyboardType}
         autoCapitalize={autoCapitalize}
         maxLength={maxLength}
-        style={[styles.input, !!error && styles.inputError]}
+        editable={editable}
+        autoFocus={autoFocus}
+        selectTextOnFocus={selectTextOnFocus}
+        returnKeyType={returnKeyType}
+        onSubmitEditing={onSubmitEditing}
+        onFocus={() => setIsFocused(true)}
+        onBlur={() => setIsFocused(false)}
+        selectionColor={colors.selectedBorder}
+        accessibilityLabel={label}
+        style={[
+          styles.input,
+          isFocused && styles.inputFocused,
+          !!error && styles.inputError,
+          !editable && styles.inputDisabled,
+        ]}
       />
       {!!error && <Text style={styles.errorText}>{error}</Text>}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    marginBottom: spacing.lg,
-  },
-  label: {
-    color: colors.textMuted,
-    fontSize: 13,
-    marginBottom: spacing.xs,
-  },
-  input: {
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    color: colors.text,
-    fontSize: 16,
-  },
-  inputError: {
-    borderColor: colors.error,
-  },
-  errorText: {
-    color: colors.error,
-    fontSize: 12,
-    marginTop: spacing.xs,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    container: {
+      marginBottom: spacing.lg,
+    },
+    label: {
+      ...typography.label,
+      color: colors.textSoft,
+      marginBottom: spacing.sm,
+    },
+    input: {
+      ...typography.input,
+      minHeight: 52,
+      backgroundColor: colors.surface,
+      borderWidth: 1.5,
+      borderColor: colors.border,
+      borderRadius: radius.input,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      color: colors.text,
+    },
+    inputFocused: {
+      borderColor: colors.selectedBorder,
+    },
+    inputError: {
+      borderColor: colors.errorBorder,
+    },
+    inputDisabled: {
+      opacity: 0.6,
+    },
+    errorText: {
+      ...typography.small,
+      color: colors.errorText,
+      marginTop: spacing.xs,
+    },
+  });

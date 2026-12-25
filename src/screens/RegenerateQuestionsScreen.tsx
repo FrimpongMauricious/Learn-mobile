@@ -6,12 +6,17 @@ import { getDeckParsedContent, getDeckQuestions, replaceDeckQuestions } from '..
 import { describeBackendError } from '../api/errors';
 import { FRIENDLY_ERROR_MESSAGE } from '../api/interceptors';
 import { generateQuestions, getParserClientError, isAiUnavailableError } from '../api/parserApi';
-import { Button, ErrorBanner, InfoBanner, LoadingOverlay, QuestionCountPicker } from '../components';
+import { Ionicons } from '@expo/vector-icons';
+import { Button, Card, DeckTile, ErrorBanner, InfoBanner, LoadingOverlay, QuestionCountPicker } from '../components';
 import { useAuth } from '../context/AuthContext';
 import { useDecks } from '../context/DecksContext';
 import { LibraryStackParamList } from '../navigation/types';
-import { colors } from '../theme/colors';
-import { spacing } from '../theme/spacing';
+import { useTheme } from '../context/ThemeContext';
+import { Palette } from '../theme/colors';
+import { radius, screenPadding, spacing } from '../theme/spacing';
+import { typography } from '../theme/typography';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { levelLabel, questionsLabel } from '../utils/format';
 import { GenerateQuestionsResponse, ParsedSlideFile } from '../types';
 import { contentLimitedNotice, toQuestionCreatePayload } from '../utils/questionConversion';
 import {
@@ -83,6 +88,8 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
   const currentQuestionCount = deck.questionCount;
   const { userId } = useAuth();
   const { updateDeck } = useDecks();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
 
   const defaultCount =
     currentQuestionCount >= MIN_QUESTION_COUNT &&
@@ -179,52 +186,42 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
     return <LoadingOverlay message={getStepLabel(uiState.step, targetCountRef.current)} />;
   }
 
+  const errorScreen = (message: string, onRetry: () => void) => (
+    <SafeAreaView style={styles.container} edges={['bottom']}>
+      <View style={styles.centered}>
+        <ErrorBanner message={message} onRetry={onRetry} />
+        <Button title="Back to library" variant="secondary" onPress={() => navigation.goBack()} />
+      </View>
+    </SafeAreaView>
+  );
+
   if (uiState.phase === 'ai_unavailable') {
-    return (
-      <SafeAreaView style={styles.container} edges={['bottom']}>
-        <ErrorBanner
-          message="AI question generation is temporarily unavailable. Please try again later."
-          onRetry={() => runFlow('generating')}
-        />
-        <Button title="Back to Library" variant="secondary" onPress={() => navigation.goBack()} style={styles.sideButton} />
-      </SafeAreaView>
+    return errorScreen('AI question generation is temporarily unavailable. Please try again later.', () =>
+      runFlow('generating')
     );
   }
 
   if (uiState.phase === 'no_questions') {
-    return (
-      <SafeAreaView style={styles.container} edges={['bottom']}>
-        <ErrorBanner
-          message="Couldn't generate new questions from this content."
-          onRetry={() => setUiState({ phase: 'form' })}
-        />
-        <Button title="Back to Library" variant="secondary" onPress={() => navigation.goBack()} style={styles.sideButton} />
-      </SafeAreaView>
-    );
+    return errorScreen("Couldn't generate new questions from this content.", () => setUiState({ phase: 'form' }));
   }
 
   if (uiState.phase === 'error') {
-    return (
-      <SafeAreaView style={styles.container} edges={['bottom']}>
-        <ErrorBanner
-          message={`${STEP_ERROR_NAMES[uiState.step]}: ${uiState.message}`}
-          onRetry={() => runFlow(uiState.step)}
-        />
-        <Button title="Back to Library" variant="secondary" onPress={() => navigation.goBack()} style={styles.sideButton} />
-      </SafeAreaView>
-    );
+    const step = uiState.step;
+    return errorScreen(`${STEP_ERROR_NAMES[step]}: ${uiState.message}`, () => runFlow(step));
   }
 
   if (uiState.phase === 'success') {
     return (
       <SafeAreaView style={styles.container} edges={['bottom']}>
         <View style={styles.successContainer}>
-          <Text style={styles.successTitle}>
-            Questions regenerated: {uiState.totalQuestions} new questions.
-          </Text>
+          <View style={styles.successIcon}>
+            <Ionicons name="checkmark" size={36} color={colors.onAccent} />
+          </View>
+          <Text style={styles.successTitle}>Questions regenerated</Text>
+          <Text style={styles.successSubtitle}>{uiState.totalQuestions} new questions.</Text>
           {!!uiState.contentNotice && <InfoBanner message={uiState.contentNotice} style={styles.fullWidth} />}
           {/* Library reloads its decks when it regains focus. */}
-          <Button title="Back to Library" onPress={() => navigation.goBack()} style={styles.fullWidth} />
+          <Button title="Back to library" onPress={() => navigation.goBack()} style={styles.fullWidth} />
         </View>
       </SafeAreaView>
     );
@@ -233,22 +230,41 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.heading}>{deck.title}</Text>
+        <Card style={styles.deckCard}>
+          <DeckTile deckId={deck.id} title={deck.title} />
+          <View style={styles.flexText}>
+            <Text style={styles.deckTitle} numberOfLines={1}>
+              {deck.title}
+            </Text>
+            <Text style={styles.deckMeta} numberOfLines={1}>
+              {questionsLabel(currentQuestionCount)} · {levelLabel(deck.level)}
+            </Text>
+          </View>
+        </Card>
+
         <Text style={styles.description}>
           {`New questions replace the deck's current ${currentQuestionCount} questions.`}{' '}
           Your quiz history is kept.
         </Text>
 
         <QuestionCountPicker value={questionCount} onChange={setQuestionCount} />
+      </ScrollView>
 
-        <Button title="Regenerate questions" onPress={handleRegenerate} disabled={targetCount === null} />
+      <View style={styles.footer}>
         <Button
           title="Cancel"
           variant="secondary"
           onPress={() => navigation.goBack()}
-          style={styles.cancelButton}
+          style={styles.footerButton}
         />
-      </ScrollView>
+        <Button
+          title="Regenerate"
+          icon="refresh"
+          onPress={handleRegenerate}
+          disabled={targetCount === null}
+          style={styles.footerButton}
+        />
+      </View>
     </SafeAreaView>
   );
 }
@@ -273,46 +289,86 @@ function describeFailure(step: StepName, err: unknown): UiState {
   return { phase: 'error', step, message };
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  content: {
-    flexGrow: 1,
-    padding: spacing.lg,
-  },
-  heading: {
-    color: colors.text,
-    fontSize: 20,
-    fontWeight: '700',
-    marginBottom: spacing.sm,
-  },
-  description: {
-    color: colors.textMuted,
-    fontSize: 14,
-    marginBottom: spacing.lg,
-  },
-  cancelButton: {
-    marginTop: spacing.sm,
-  },
-  sideButton: {
-    marginHorizontal: spacing.lg,
-  },
-  successContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-    gap: spacing.md,
-  },
-  successTitle: {
-    color: colors.text,
-    fontSize: 20,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  fullWidth: {
-    width: '100%',
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.bg,
+    },
+    centered: {
+      flex: 1,
+      justifyContent: 'center',
+      paddingHorizontal: screenPadding.default,
+      gap: spacing.md,
+    },
+    content: {
+      paddingHorizontal: screenPadding.default,
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.xxl,
+    },
+    deckCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      marginBottom: spacing.lg,
+    },
+    flexText: {
+      flex: 1,
+    },
+    deckTitle: {
+      ...typography.cardTitle,
+      fontSize: 17,
+      color: colors.text,
+    },
+    deckMeta: {
+      ...typography.small,
+      color: colors.textMuted,
+      marginTop: 2,
+    },
+    description: {
+      ...typography.bodyRegular,
+      color: colors.textMuted,
+      marginBottom: spacing.xl,
+    },
+    footer: {
+      flexDirection: 'row',
+      gap: spacing.md,
+      paddingHorizontal: screenPadding.default,
+      paddingVertical: spacing.md,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+    },
+    footerButton: {
+      flex: 1,
+      paddingHorizontal: spacing.md,
+    },
+    successContainer: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: screenPadding.default,
+      gap: spacing.md,
+    },
+    successIcon: {
+      width: 72,
+      height: 72,
+      borderRadius: radius.pill,
+      backgroundColor: colors.accent,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: spacing.sm,
+    },
+    successTitle: {
+      ...typography.sectionTitle,
+      color: colors.text,
+      textAlign: 'center',
+    },
+    successSubtitle: {
+      ...typography.bodyRegular,
+      color: colors.textMuted,
+      marginBottom: spacing.lg,
+    },
+    fullWidth: {
+      width: '100%',
+    },
+  });

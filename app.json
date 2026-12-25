@@ -6,8 +6,8 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#0e0e10",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#F4F4EF",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.frimpongmauricious.learn"

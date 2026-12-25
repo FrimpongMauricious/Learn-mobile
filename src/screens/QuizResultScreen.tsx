@@ -2,10 +2,15 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card } from '../components';
+import { Ionicons } from '@expo/vector-icons';
+import { Button, Card, ScoreRing } from '../components';
+import { useDecks } from '../context/DecksContext';
+import { useTheme } from '../context/ThemeContext';
 import { LibraryStackParamList } from '../navigation/types';
-import { colors } from '../theme/colors';
-import { spacing } from '../theme/spacing';
+import { Palette } from '../theme/colors';
+import { screenPadding, spacing } from '../theme/spacing';
+import { typography } from '../theme/typography';
+import { useThemedStyles } from '../theme/useThemedStyles';
 import { Difficulty } from '../types';
 import { answersFromResults, summarizeQuiz } from '../utils/quizScoring';
 
@@ -13,9 +18,30 @@ type Props = NativeStackScreenProps<LibraryStackParamList, 'QuizResult'>;
 
 const DIFFICULTIES: Difficulty[] = ['EASY', 'MEDIUM', 'HARD'];
 
+const DIFFICULTY_LABELS: Record<Difficulty, string> = { EASY: 'Easy', MEDIUM: 'Medium', HARD: 'Hard' };
+
+function resultMessage(percent: number): string {
+  if (percent >= 80) {
+    return 'Great run!';
+  }
+  if (percent >= 50) {
+    return 'Nice work!';
+  }
+  return 'Keep practising!';
+}
+
 export function QuizResultScreen({ route, navigation }: Props) {
   const { questions, answers } = route.params;
   const deckId = questions[0]?.deckId;
+  const { decks } = useDecks();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
+  const deckTitle = decks?.find((d) => d.id === deckId)?.title ?? 'Quiz';
+  const difficultyColor: Record<Difficulty, string> = {
+    EASY: colors.easy,
+    MEDIUM: colors.medium,
+    HARD: colors.hard,
+  };
 
   // Score, percentage, breakdown and review rows all come from this one per-question summary.
   const { results, score, total, percent, breakdown } = useMemo(
@@ -34,16 +60,27 @@ export function QuizResultScreen({ route, navigation }: Props) {
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.scoreBlock}>
-          <Text style={styles.scoreText}>
-            {score} / {total} correct ({percent}%)
-          </Text>
-        </View>
+        <Text style={styles.screenTitle}>Results</Text>
+
+        <Card style={styles.summaryCard}>
+          <ScoreRing percent={percent} />
+          <View style={styles.summaryText}>
+            <Text style={styles.deckTitle} numberOfLines={1}>
+              {deckTitle}
+            </Text>
+            <Text style={styles.scoreText}>
+              {score} of {total} correct
+            </Text>
+            <Text style={styles.message}>{resultMessage(percent)}</Text>
+          </View>
+        </Card>
 
         <View style={styles.breakdownRow}>
           {DIFFICULTIES.map((difficulty) => (
             <Card key={difficulty} style={styles.breakdownCard}>
-              <Text style={styles.breakdownDifficulty}>{difficulty}</Text>
+              <Text style={[styles.breakdownDifficulty, { color: difficultyColor[difficulty] }]}>
+                {DIFFICULTY_LABELS[difficulty]}
+              </Text>
               <Text style={styles.breakdownScore}>
                 {breakdown[difficulty].correct}/{breakdown[difficulty].total}
               </Text>
@@ -52,118 +89,164 @@ export function QuizResultScreen({ route, navigation }: Props) {
         </View>
 
         <Text style={styles.reviewHeading}>Review</Text>
-        {questions.map((question, index) => {
-          const answer = results[index];
-          const isCorrect = answer.isCorrect;
-          return (
-            <Card key={question.id} style={styles.reviewCard}>
-              <Text style={styles.reviewQuestion}>
-                {index + 1}. {question.questionText}
-              </Text>
-              <View style={[styles.answerRow, isCorrect ? styles.answerCorrect : styles.answerWrong]}>
-                <Text style={styles.answerText}>{answer?.selectedOption ?? '(no answer)'}</Text>
-              </View>
-              {!isCorrect && (
-                <View style={styles.correctAnswerRow}>
-                  <Text style={styles.correctAnswerLabel}>Correct answer:</Text>
-                  <Text style={styles.correctAnswerText}>{question.correctAnswer}</Text>
+        <View style={styles.reviewList}>
+          {questions.map((question, index) => {
+            const answer = results[index];
+            const isCorrect = answer.isCorrect;
+            return (
+              <Card key={question.id} style={styles.reviewCard}>
+                <View style={[styles.mark, isCorrect ? styles.markCorrect : styles.markWrong]}>
+                  <Ionicons
+                    name={isCorrect ? 'checkmark' : 'close'}
+                    size={15}
+                    color={isCorrect ? colors.easy : colors.hard}
+                  />
                 </View>
-              )}
-            </Card>
-          );
-        })}
+                <View style={styles.reviewText}>
+                  <Text style={styles.reviewQuestion}>
+                    {index + 1}. {question.questionText}
+                  </Text>
+                  {isCorrect ? (
+                    <Text style={styles.answerMuted}>{answer?.selectedOption ?? '(no answer)'}</Text>
+                  ) : (
+                    <>
+                      <Text style={styles.yourAnswer}>Your answer: {answer?.selectedOption ?? '(no answer)'}</Text>
+                      <Text style={styles.correctAnswer}>Correct: {question.correctAnswer}</Text>
+                    </>
+                  )}
+                </View>
+              </Card>
+            );
+          })}
+        </View>
       </ScrollView>
 
       <View style={styles.footer}>
-        <Button title="Retake Quiz" variant="secondary" onPress={handleRetake} style={styles.footerButton} />
-        <Button title="Back to Library" onPress={() => navigation.popToTop()} style={styles.footerButton} />
+        <Button title="Retake quiz" variant="secondary" onPress={handleRetake} style={styles.footerButton} />
+        <Button title="Back to library" onPress={() => navigation.popToTop()} style={styles.footerButton} />
       </View>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  content: {
-    padding: spacing.lg,
-    gap: spacing.lg,
-  },
-  scoreBlock: {
-    alignItems: 'center',
-    paddingVertical: spacing.lg,
-  },
-  scoreText: {
-    color: colors.text,
-    fontSize: 26,
-    fontWeight: '700',
-  },
-  breakdownRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  breakdownCard: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  breakdownDifficulty: {
-    color: colors.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  breakdownScore: {
-    color: colors.text,
-    fontSize: 18,
-    fontWeight: '700',
-    marginTop: spacing.xs,
-  },
-  reviewHeading: {
-    color: colors.text,
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  reviewCard: {
-    gap: spacing.sm,
-  },
-  reviewQuestion: {
-    color: colors.text,
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  answerRow: {
-    borderRadius: 8,
-    padding: spacing.sm,
-  },
-  answerCorrect: {
-    backgroundColor: 'rgba(74, 222, 128, 0.15)',
-  },
-  answerWrong: {
-    backgroundColor: 'rgba(255, 92, 92, 0.15)',
-  },
-  answerText: {
-    color: colors.text,
-    fontSize: 14,
-  },
-  correctAnswerRow: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-  },
-  correctAnswerLabel: {
-    color: colors.textMuted,
-    fontSize: 13,
-  },
-  correctAnswerText: {
-    color: colors.success,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  footer: {
-    padding: spacing.lg,
-    gap: spacing.sm,
-  },
-  footerButton: {
-    width: '100%',
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.bg,
+    },
+    content: {
+      paddingHorizontal: screenPadding.default,
+      paddingTop: spacing.lg,
+      paddingBottom: spacing.xxl,
+      gap: spacing.lg,
+    },
+    screenTitle: {
+      ...typography.screenTitle,
+      color: colors.text,
+    },
+    summaryCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xl,
+      padding: spacing.xl,
+    },
+    summaryText: {
+      flex: 1,
+      gap: spacing.xs,
+    },
+    deckTitle: {
+      ...typography.label,
+      color: colors.textMuted,
+    },
+    scoreText: {
+      ...typography.score,
+      color: colors.text,
+    },
+    message: {
+      ...typography.cardTitle,
+      color: colors.accentText,
+    },
+    breakdownRow: {
+      flexDirection: 'row',
+      gap: spacing.md,
+    },
+    breakdownCard: {
+      flex: 1,
+      alignItems: 'center',
+      paddingVertical: spacing.lg,
+      paddingHorizontal: spacing.sm,
+    },
+    breakdownDifficulty: {
+      ...typography.caption,
+      fontSize: 13,
+    },
+    breakdownScore: {
+      ...typography.bigNumber,
+      color: colors.text,
+      marginTop: spacing.xs,
+    },
+    reviewHeading: {
+      ...typography.sectionTitle,
+      color: colors.text,
+      marginTop: spacing.sm,
+    },
+    reviewList: {
+      gap: spacing.md,
+    },
+    reviewCard: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.md,
+    },
+    mark: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 1,
+    },
+    markCorrect: {
+      backgroundColor: colors.successBg,
+    },
+    markWrong: {
+      backgroundColor: colors.errorBg,
+    },
+    reviewText: {
+      flex: 1,
+      gap: spacing.xs,
+    },
+    reviewQuestion: {
+      ...typography.cardTitle,
+      fontSize: 15,
+      color: colors.text,
+    },
+    answerMuted: {
+      ...typography.small,
+      color: colors.textMuted,
+    },
+    yourAnswer: {
+      ...typography.small,
+      fontFamily: typography.body.fontFamily,
+      color: colors.hard,
+    },
+    correctAnswer: {
+      ...typography.small,
+      fontFamily: typography.body.fontFamily,
+      color: colors.easy,
+    },
+    footer: {
+      flexDirection: 'row',
+      gap: spacing.md,
+      paddingHorizontal: screenPadding.default,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.md,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+    },
+    footerButton: {
+      flex: 1,
+      paddingHorizontal: spacing.md,
+    },
+  });

@@ -1,7 +1,9 @@
 import React from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors } from '../theme/colors';
-import { spacing } from '../theme/spacing';
+import { Palette } from '../theme/colors';
+import { radius, spacing } from '../theme/spacing';
+import { typography } from '../theme/typography';
+import { useThemedStyles } from '../theme/useThemedStyles';
 import { Button } from './Button';
 
 interface DialogProps {
@@ -34,6 +36,7 @@ export function Dialog({
   onConfirm,
   onCancel,
 }: DialogProps) {
+  const styles = useThemedStyles(makeStyles);
   const handleCancel = () => {
     if (!busy) {
       onCancel();
@@ -41,13 +44,17 @@ export function Dialog({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleCancel}>
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <Pressable style={styles.backdrop} onPress={handleCancel} />
-        <View style={styles.dialog}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={handleCancel}
+      statusBarTranslucent
+      navigationBarTranslucent
+    >
+      <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <Pressable style={styles.scrim} onPress={handleCancel} />
+        <View style={styles.dialog} accessibilityViewIsModal>
           <Text style={styles.title}>{title}</Text>
           {!!message && <Text style={styles.message}>{message}</Text>}
           {children}
@@ -75,48 +82,48 @@ export function Dialog({
   );
 }
 
-const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    justifyContent: 'center',
-    padding: spacing.lg,
-  },
-  backdrop: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-  },
-  dialog: {
-    backgroundColor: colors.card,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  title: {
-    color: colors.text,
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  message: {
-    color: colors.textMuted,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  error: {
-    color: colors.error,
-    fontSize: 13,
-  },
-  buttons: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: spacing.xs,
-  },
-  button: {
-    flex: 1,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    overlay: {
+      flex: 1,
+      justifyContent: 'center',
+      padding: spacing.xl,
+    },
+    scrim: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      backgroundColor: colors.scrim,
+    },
+    dialog: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.hero,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: spacing.xxl,
+      gap: spacing.lg,
+    },
+    title: {
+      ...typography.sectionTitle,
+      color: colors.text,
+    },
+    message: {
+      ...typography.bodyRegular,
+      color: colors.textMuted,
+    },
+    error: {
+      ...typography.small,
+      color: colors.errorText,
+    },
+    buttons: {
+      flexDirection: 'row',
+      gap: spacing.md,
+      marginTop: spacing.xs,
+    },
+    button: {
+      flex: 1,
+      paddingHorizontal: spacing.md,
+    },
+  });

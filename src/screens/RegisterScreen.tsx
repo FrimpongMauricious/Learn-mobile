@@ -1,12 +1,12 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, TextField } from '../components';
+import { BrandMark, Button, ErrorBanner, TextField } from '../components';
 import { useAuth } from '../context/AuthContext';
 import { AuthStackParamList } from '../navigation/types';
-import { colors } from '../theme/colors';
-import { spacing } from '../theme/spacing';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { makeAuthStyles } from './LoginScreen';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Register'>;
 
@@ -30,6 +30,7 @@ function validate(email: string, username: string, password: string, confirmPass
 
 export function RegisterScreen({ navigation }: Props) {
   const { register } = useAuth();
+  const styles = useThemedStyles(makeAuthStyles);
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -57,96 +58,57 @@ export function RegisterScreen({ navigation }: Props) {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>Create account</Text>
-        <Text style={styles.subtitle}>Start generating quizzes from your slides</Text>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <BrandMark />
+          <Text style={styles.heading}>Create your account</Text>
+          <Text style={styles.subtitle}>Start turning your slides into quizzes.</Text>
 
-        <TextField
-          label="Email"
-          value={email}
-          onChangeText={setEmail}
-          placeholder="you@example.com"
-          keyboardType="email-address"
-          autoCapitalize="none"
-        />
-        <TextField
-          label="Username"
-          value={username}
-          onChangeText={setUsername}
-          placeholder="yourname"
-          autoCapitalize="none"
-        />
-        <TextField
-          label="Password"
-          value={password}
-          onChangeText={setPassword}
-          placeholder="At least 8 characters"
-          secureTextEntry
-          autoCapitalize="none"
-        />
-        <TextField
-          label="Confirm password"
-          value={confirmPassword}
-          onChangeText={setConfirmPassword}
-          placeholder="Re-enter your password"
-          secureTextEntry
-          autoCapitalize="none"
-        />
+          <TextField
+            label="Email"
+            value={email}
+            onChangeText={setEmail}
+            placeholder="you@school.edu"
+            keyboardType="email-address"
+            autoCapitalize="none"
+          />
+          <TextField
+            label="Username"
+            value={username}
+            onChangeText={setUsername}
+            placeholder="yourname"
+            autoCapitalize="none"
+          />
+          <TextField
+            label="Password"
+            value={password}
+            onChangeText={setPassword}
+            placeholder="At least 8 characters"
+            secureTextEntry
+            autoCapitalize="none"
+          />
+          <TextField
+            label="Confirm password"
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            placeholder="Re-enter your password"
+            secureTextEntry
+            autoCapitalize="none"
+          />
 
-        {!!error && <Text style={styles.error}>{error}</Text>}
+          {!!error && <ErrorBanner variant="inline" message={error} />}
 
-        <Button title="Sign up" onPress={handleSubmit} loading={isSubmitting} style={styles.submitButton} />
+          <Button title="Create account" onPress={handleSubmit} loading={isSubmitting} style={styles.submitButton} />
 
-        <Pressable onPress={() => navigation.navigate('Login')} style={styles.linkRow}>
-          <Text style={styles.linkText}>
-            Already have an account? <Text style={styles.linkAccent}>Log in</Text>
-          </Text>
-        </Pressable>
-      </ScrollView>
+          <View style={styles.footer}>
+            <Pressable onPress={() => navigation.navigate('Login')} style={styles.linkRow} accessibilityRole="link">
+              <Text style={styles.linkText}>
+                Already have an account? <Text style={styles.linkAccent}>Log in</Text>
+              </Text>
+            </Pressable>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  content: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.xxl,
-  },
-  title: {
-    color: colors.text,
-    fontSize: 32,
-    fontWeight: '700',
-    marginBottom: spacing.xs,
-  },
-  subtitle: {
-    color: colors.textMuted,
-    fontSize: 15,
-    marginBottom: spacing.xxl,
-  },
-  error: {
-    color: colors.error,
-    fontSize: 13,
-    marginBottom: spacing.md,
-  },
-  submitButton: {
-    marginTop: spacing.sm,
-  },
-  linkRow: {
-    marginTop: spacing.xl,
-    alignItems: 'center',
-  },
-  linkText: {
-    color: colors.textMuted,
-    fontSize: 14,
-  },
-  linkAccent: {
-    color: colors.primary,
-    fontWeight: '600',
-  },
-});

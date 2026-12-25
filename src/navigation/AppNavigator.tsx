@@ -1,9 +1,12 @@
+import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { DefaultTheme, NavigationContainer, Theme } from '@react-navigation/native';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import React from 'react';
+import { DarkTheme, DefaultTheme, NavigationContainer, Theme } from '@react-navigation/native';
+import { createNativeStackNavigator, NativeStackNavigationOptions } from '@react-navigation/native-stack';
+import React, { useMemo } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoadingOverlay } from '../components';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import { DeckDetailScreen } from '../screens/DeckDetailScreen';
 import { LibraryScreen } from '../screens/LibraryScreen';
 import { LoginScreen } from '../screens/LoginScreen';
@@ -13,30 +16,28 @@ import { QuizScreen } from '../screens/QuizScreen';
 import { RegenerateQuestionsScreen } from '../screens/RegenerateQuestionsScreen';
 import { RegisterScreen } from '../screens/RegisterScreen';
 import { UploadScreen } from '../screens/UploadScreen';
-import { colors } from '../theme/colors';
+import { fonts } from '../theme/typography';
 import { AppTabParamList, AuthStackParamList, LibraryStackParamList } from './types';
 
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const LibraryStack = createNativeStackNavigator<LibraryStackParamList>();
 const Tab = createBottomTabNavigator<AppTabParamList>();
 
-const navigationTheme: Theme = {
-  ...DefaultTheme,
-  dark: true,
-  colors: {
-    ...DefaultTheme.colors,
-    primary: colors.primary,
-    background: colors.background,
-    card: colors.card,
-    text: colors.text,
-    border: colors.border,
-    notification: colors.error,
-  },
+type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
+
+const TAB_ICONS: Record<keyof AppTabParamList, { active: IoniconName; inactive: IoniconName }> = {
+  LibraryTab: { active: 'book', inactive: 'book-outline' },
+  Upload: { active: 'cloud-upload', inactive: 'cloud-upload-outline' },
+  Profile: { active: 'person', inactive: 'person-outline' },
 };
 
 function AuthNavigator() {
+  const { colors } = useTheme();
   return (
-    <AuthStack.Navigator initialRouteName="Login" screenOptions={{ headerShown: false }}>
+    <AuthStack.Navigator
+      initialRouteName="Login"
+      screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}
+    >
       <AuthStack.Screen name="Login" component={LoginScreen} />
       <AuthStack.Screen name="Register" component={RegisterScreen} />
     </AuthStack.Navigator>
@@ -44,18 +45,29 @@ function AuthNavigator() {
 }
 
 function LibraryNavigator() {
+  const { colors } = useTheme();
+  const screenOptions = useMemo<NativeStackNavigationOptions>(
+    () => ({
+      headerStyle: { backgroundColor: colors.bg },
+      headerTintColor: colors.text,
+      headerTitleStyle: { fontFamily: fonts.semibold, fontSize: 17, color: colors.text },
+      headerShadowVisible: false,
+      contentStyle: { backgroundColor: colors.bg },
+    }),
+    [colors]
+  );
+
   return (
-    <LibraryStack.Navigator
-      screenOptions={{
-        headerStyle: { backgroundColor: colors.background },
-        headerTintColor: colors.text,
-        headerShadowVisible: false,
-      }}
-    >
-      <LibraryStack.Screen name="Library" component={LibraryScreen} options={{ title: 'Library' }} />
+    <LibraryStack.Navigator screenOptions={screenOptions}>
+      {/* Library, Quiz and Results draw their own headers. */}
+      <LibraryStack.Screen name="Library" component={LibraryScreen} options={{ title: 'Library', headerShown: false }} />
       <LibraryStack.Screen name="DeckDetail" component={DeckDetailScreen} options={{ title: 'Deck' }} />
-      <LibraryStack.Screen name="Quiz" component={QuizScreen} options={{ title: 'Quiz' }} />
-      <LibraryStack.Screen name="QuizResult" component={QuizResultScreen} options={{ title: 'Results' }} />
+      <LibraryStack.Screen name="Quiz" component={QuizScreen} options={{ title: 'Quiz', headerShown: false }} />
+      <LibraryStack.Screen
+        name="QuizResult"
+        component={QuizResultScreen}
+        options={{ title: 'Results', headerShown: false }}
+      />
       <LibraryStack.Screen
         name="RegenerateQuestions"
         component={RegenerateQuestionsScreen}
@@ -66,14 +78,31 @@ function LibraryNavigator() {
 }
 
 function AppTabNavigator() {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+
   return (
     <Tab.Navigator
-      screenOptions={{
+      screenOptions={({ route }) => ({
         headerShown: false,
-        tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border },
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.textMuted,
-      }}
+        sceneStyle: { backgroundColor: colors.bg },
+        tabBarStyle: {
+          backgroundColor: colors.tabBg,
+          borderTopColor: colors.tabBorder,
+          borderTopWidth: 1,
+          height: 84 + insets.bottom,
+          paddingTop: 10,
+          paddingBottom: insets.bottom + 10,
+          elevation: 0,
+        },
+        tabBarActiveTintColor: colors.accentText,
+        tabBarInactiveTintColor: colors.textFaint,
+        tabBarLabelStyle: { fontFamily: fonts.semibold, fontSize: 12, marginTop: 4 },
+        tabBarIcon: ({ focused, color }) => {
+          const icons = TAB_ICONS[route.name];
+          return <Ionicons name={focused ? icons.active : icons.inactive} size={26} color={color} />;
+        },
+      })}
     >
       <Tab.Screen name="LibraryTab" component={LibraryNavigator} options={{ title: 'Library' }} />
       <Tab.Screen name="Upload" component={UploadScreen} />
@@ -84,6 +113,25 @@ function AppTabNavigator() {
 
 export function AppNavigator() {
   const { userId, isLoading } = useAuth();
+  const { colors, scheme } = useTheme();
+
+  // The navigation background matches the palette so there's no flash between screens.
+  const navigationTheme = useMemo<Theme>(() => {
+    const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      dark: scheme === 'dark',
+      colors: {
+        ...base.colors,
+        primary: colors.accentText,
+        background: colors.bg,
+        card: colors.bg,
+        text: colors.text,
+        border: colors.border,
+        notification: colors.errorText,
+      },
+    };
+  }, [colors, scheme]);
 
   if (isLoading) {
     return <LoadingOverlay />;

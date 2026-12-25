@@ -102,6 +102,11 @@ export async function bulkCreateQuestions(
   return data;
 }
 
+export async function getQuizAttemptsByUser(userId: string): Promise<QuizAttempt[]> {
+  const { data } = await backendClient.get<QuizAttempt[]>(`/api/quiz-attempts/user/${userId}`);
+  return data;
+}
+
 export async function createQuizAttempt(payload: QuizAttemptPayload): Promise<QuizAttempt> {
   const { data } = await backendClient.post<QuizAttempt>('/api/quiz-attempts', payload);
   return data;
