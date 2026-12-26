@@ -12,6 +12,7 @@ import React, {
 import { getUser, login as loginRequest, register as registerRequest } from '../api/backendApi';
 import { clearAllDeckCaches } from '../storage/deckCache';
 import { User } from '../types';
+import { battleService } from '../hooks/useBattle';
 
 const USER_ID_STORAGE_KEY = '@learn/userId';
 
@@ -108,6 +109,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, []);
 
   const logout = useCallback(async () => {
+    // Leave Battle Mode on this device: detach listeners, sign out of Firebase, forget the saved battle.
+    await battleService.endSession().catch(() => undefined);
     await AsyncStorage.removeItem(USER_ID_STORAGE_KEY);
     // The in-memory deck list is dropped by DecksProvider when userId becomes null.
     await clearAllDeckCaches().catch((err) => {

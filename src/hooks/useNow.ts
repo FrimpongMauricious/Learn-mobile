@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo } from 'react-native';
+import { serverNow } from '../services/serverClock';
 
-/** Date.now(), re-read every intervalMs while active. */
+/** The server-corrected clock (serverNow), re-read every intervalMs while active. */
 export function useNow(intervalMs = 250, active = true): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => serverNow());
   useEffect(() => {
     if (!active) {
       return;
     }
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    setNow(serverNow());
+    const id = setInterval(() => setNow(serverNow()), intervalMs);
     return () => clearInterval(id);
   }, [intervalMs, active]);
   return now;

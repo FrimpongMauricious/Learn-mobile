@@ -3,11 +3,12 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { DifficultyBadge, IconButton } from '../../components';
-import { AnswerTile, AnswerTileState, AvatarStack, TimerRing } from '../../components/battle';
+import { DifficultyBadge, IconButton, Toast } from '../../components';
+import { AnswerTile, AnswerTileState, AvatarStack, ReconnectingBanner, TimerRing } from '../../components/battle';
 import { useTheme } from '../../context/ThemeContext';
 import { useFeedback } from '../../feedback';
 import { useBattle } from '../../hooks/useBattle';
+import { useBattleNotice } from '../../hooks/useBattleNotice';
 import { useSecondsLeft } from '../../hooks/useNow';
 import { BattleStackParamList } from '../../navigation/types';
 import { Palette } from '../../theme/colors';
@@ -27,7 +28,7 @@ export function BattleQuestionScreen({ navigation, route }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
 
-  usePhaseRoute(navigation, 'BattleQuestion', battleId, battle.phase);
+  usePhaseRoute(navigation, 'BattleQuestion', battleId, battle.phase, battle.actions.leave);
   const leave = useCallback(() => {
     battle.actions.leave();
     navigation.popToTop();
@@ -35,6 +36,8 @@ export function BattleQuestionScreen({ navigation, route }: Props) {
   const confirmLeave = useConfirmLeave(leave);
 
   const { meta, currentQuestion: question, myAnswer, reveal, players, answeredPlayerIds, me } = battle;
+  // e.g. "Too late" when the server turned the answer down.
+  const toast = useBattleNotice(battle.notice);
 
   // Sound + haptics: a bright tone when the question appears, ticks near the end, the result at reveal.
   const { playGo, playTick, playCorrect, playWrong, hapticWrong, tap } = useFeedback();
@@ -112,6 +115,7 @@ export function BattleQuestionScreen({ navigation, route }: Props) {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      <ReconnectingBanner connection={battle.connection} />
       <View style={styles.header}>
         <View style={[styles.headerSide, styles.headerLeft]}>
           <IconButton icon="close" variant="outlined" onPress={confirmLeave} accessibilityLabel="Leave battle" />
@@ -147,6 +151,7 @@ export function BattleQuestionScreen({ navigation, route }: Props) {
                     state={tileState(index)}
                     // Locked the moment it's tapped: no changing the answer.
                     disabled={locked || closed}
+                    note={battle.answerFailed && index === myAnswer && !closed ? 'Answer not sent' : undefined}
                     onPress={() => {
                       tap();
                       battle.actions.answer(index);
@@ -167,6 +172,7 @@ export function BattleQuestionScreen({ navigation, route }: Props) {
           {answeredPlayerIds.length} of {players.length} answered
         </Text>
       </View>
+      <Toast message={toast} tone="warning" />
     </SafeAreaView>
   );
 }

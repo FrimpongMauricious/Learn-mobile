@@ -10,10 +10,12 @@ import { useThemedStyles } from '../theme/useThemedStyles';
 
 interface ToastProps {
   message: string | null;
+  /** 'warning' for something that didn't work (e.g. "Too late"); default is a success tick. */
+  tone?: 'success' | 'warning';
 }
 
 /** A short confirmation pinned near the bottom of the screen; renders nothing when message is null. */
-export function Toast({ message }: ToastProps) {
+export function Toast({ message, tone = 'success' }: ToastProps) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   if (!message) {
@@ -21,7 +23,11 @@ export function Toast({ message }: ToastProps) {
   }
   return (
     <View style={styles.toast} pointerEvents="none" accessibilityLiveRegion="polite">
-      <Ionicons name="checkmark-circle" size={20} color={colors.easy} />
+      <Ionicons
+        name={tone === 'warning' ? 'alert-circle' : 'checkmark-circle'}
+        size={20}
+        color={tone === 'warning' ? colors.hard : colors.easy}
+      />
       <Text style={styles.text}>{message}</Text>
     </View>
   );

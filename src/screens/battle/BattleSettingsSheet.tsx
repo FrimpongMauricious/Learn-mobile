@@ -10,6 +10,8 @@ import {
   BATTLE_QUESTION_PRESETS,
   BATTLE_SECONDS_PRESETS,
   clampBattleSettings,
+  MAX_BATTLE_QUESTIONS,
+  maxBattleQuestions,
   MIN_BATTLE_QUESTIONS,
 } from '../../utils/battleSettings';
 import { questionsLabel } from '../../utils/format';
@@ -26,7 +28,7 @@ interface BattleSettingsSheetProps {
 /** Host-only lobby sheet: number of questions (presets + Custom stepper) and seconds per question. */
 export function BattleSettingsSheet({ visible, settings, deckQuestionCount, onSave, onClose }: BattleSettingsSheetProps) {
   const styles = useThemedStyles(makeStyles);
-  const max = Math.max(MIN_BATTLE_QUESTIONS, deckQuestionCount);
+  const max = maxBattleQuestions(deckQuestionCount);
   const [draft, setDraft] = useState<BattleSettings>(settings);
   const [isCustom, setIsCustom] = useState(false);
 
@@ -92,7 +94,13 @@ export function BattleSettingsSheet({ visible, settings, deckQuestionCount, onSa
           </View>
         )}
 
-        {(someDisabled || isCustom) && <Text style={styles.hint}>This deck has {questionsLabel(max)}</Text>}
+        {(someDisabled || isCustom) && (
+          <Text style={styles.hint}>
+            {deckQuestionCount > MAX_BATTLE_QUESTIONS
+              ? `Up to ${MAX_BATTLE_QUESTIONS} questions per battle`
+              : `This deck has ${questionsLabel(deckQuestionCount)}`}
+          </Text>
+        )}
       </View>
 
       <View style={styles.section}>

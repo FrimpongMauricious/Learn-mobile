@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, ErrorBanner } from '../../components';
+import { Button, Card, ErrorBanner, InfoBanner } from '../../components';
 import { BATTLE_CODE_LENGTH, CodeInput } from '../../components/battle';
 import { useAuth } from '../../context/AuthContext';
 import { useDecks } from '../../context/DecksContext';
@@ -14,7 +15,12 @@ import { cardShadow, fixedColors, Palette } from '../../theme/colors';
 import { MIN_TOUCH, radius, screenPadding, spacing } from '../../theme/spacing';
 import { fonts, typography } from '../../theme/typography';
 import { useThemedStyles } from '../../theme/useThemedStyles';
-import { BattleDeckRef, BattleProfile } from '../../types';
+import { BattleDeckRef, BattlePhase, BattleProfile } from '../../types';
+import {
+  BATTLE_CONNECT_ERROR,
+  BATTLE_UNAVAILABLE_MESSAGE,
+  describeBattleError,
+} from '../../services/battleErrors';
 import { DEFAULT_BATTLE_SETTINGS } from '../../utils/battleSettings';
 import { DeckPickerSheet } from './DeckPickerSheet';
 
@@ -27,7 +33,18 @@ const HOW_IT_WORKS = [
   { value: '1000', label: 'max points' },
 ];
 
-export function BattleHomeScreen({ navigation }: Props) {
+type GameRoute = 'BattleLobby' | 'BattleCountdown' | 'BattleQuestion' | 'BattleRound' | 'BattlePodium';
+
+/** Where to reopen a resumed battle. */
+const RESUME_ROUTES: Partial<Record<BattlePhase, GameRoute>> = {
+  lobby: 'BattleLobby',
+  countdown: 'BattleCountdown',
+  question: 'BattleQuestion',
+  round: 'BattleRound',
+  finished: 'BattlePodium',
+};
+
+export function BattleHomeScreen({ navigation, route }: Props) {
   const styles = useThemedStyles(makeStyles);
   const { decks } = useDecks();
   const { userId, user } = useAuth();
@@ -35,44 +52,101 @@ export function BattleHomeScreen({ navigation }: Props) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
+  // Banner above the cards: unavailable / couldn't connect (with Retry) / create errors.
   const [error, setError] = useState<string | null>(null);
+  // Join errors from the server ("No battle with that code", "This battle is full"), under the code boxes.
+  const [joinError, setJoinError] = useState<string | null>(null);
   const lockRef = useRef(false);
+  const retryRef = useRef<(() => void) | null>(null);
+  const notice = route.params?.notice;
 
   const hasDecks = (decks?.length ?? 0) > 0;
   const canJoin = code.length === BATTLE_CODE_LENGTH && !busy;
 
-  const run = async (task: () => Promise<string>) => {
+  const clearNotice = () => {
+    if (notice) {
+      navigation.setParams({ notice: undefined });
+    }
+  };
+
+  /** Runs a battle call with one busy lock; on success hands the result to `open`. */
+  const run = async <T,>(kind: 'create' | 'join' | 'resume', task: () => Promise<T>, open: (result: T) => void) => {
     if (lockRef.current) {
       return;
     }
     lockRef.current = true;
     setBusy(true);
     setError(null);
+    setJoinError(null);
+    retryRef.current = null;
     try {
-      const battleId = await task();
-      navigation.navigate('BattleLobby', { battleId });
+      open(await task());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't reach the battle. Try again.");
+      const message = describeBattleError(err);
+      if (message === BATTLE_CONNECT_ERROR) {
+        setError(message);
+        retryRef.current = () => run(kind, task, open);
+      } else if (message === BATTLE_UNAVAILABLE_MESSAGE || kind !== 'join') {
+        setError(message);
+      } else {
+        setJoinError(message);
+      }
     } finally {
       lockRef.current = false;
       setBusy(false);
     }
   };
 
+  const openLobby = (battleId: string) => {
+    clearNotice();
+    navigation.navigate('BattleLobby', { battleId });
+  };
+
+  // App reopened / tab focused with a battle saved on this phone: resume it in the right phase.
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId || battleService.isAttached()) {
+        return;
+      }
+      run(
+        'resume',
+        () => battleService.resumeSavedBattle({ userId, username: user?.username ?? 'You' }),
+        (resumed) => {
+          const target = resumed ? RESUME_ROUTES[resumed.phase] : undefined;
+          if (resumed && target) {
+            navigation.navigate(target, { battleId: resumed.battleId });
+          }
+        }
+      );
+      // run is recreated each render; resuming only depends on who is signed in.
+    }, [userId])
+  );
+
   const handlePick = (deck: BattleDeckRef) => {
     setPickerOpen(false);
-    run(() => battleService.createBattle(deck, profile));
+    run('create', () => battleService.createBattle(deck, profile), openLobby);
   };
 
   const handleJoin = () => {
     if (code.length !== BATTLE_CODE_LENGTH) {
       return;
     }
-    run(async () => {
-      const id = await battleService.joinBattle(code, profile);
-      setCode('');
-      return id;
-    });
+    run(
+      'join',
+      async () => {
+        const id = await battleService.joinBattle(code, profile);
+        setCode('');
+        return id;
+      },
+      openLobby
+    );
+  };
+
+  const handleCodeChange = (next: string) => {
+    setCode(next);
+    if (joinError) {
+      setJoinError(null);
+    }
   };
 
   return (
@@ -82,7 +156,14 @@ export function BattleHomeScreen({ navigation }: Props) {
           <Text style={styles.title}>Battle</Text>
           <Text style={styles.subtitle}>Quiz your friends live on the same deck.</Text>
 
-          {!!error && <ErrorBanner message={error} style={styles.error} />}
+          {!!error && (
+            <ErrorBanner
+              message={error}
+              onRetry={retryRef.current ? () => retryRef.current?.() : undefined}
+              style={styles.error}
+            />
+          )}
+          {!!notice && !error && <InfoBanner message={notice} style={styles.error} />}
 
           {/* Always-dark host card; the circles sit in the corners, clear of the text. */}
           <View style={styles.hostCard}>
@@ -118,7 +199,12 @@ export function BattleHomeScreen({ navigation }: Props) {
           <Card style={styles.joinCard}>
             <Text style={styles.joinTitle}>Join a battle</Text>
             <Text style={styles.joinBody}>Enter the 5-letter code from your host.</Text>
-            <CodeInput value={code} onChange={setCode} onSubmit={handleJoin} />
+            <CodeInput value={code} onChange={handleCodeChange} onSubmit={handleJoin} />
+            {!!joinError && (
+              <Text style={styles.joinError} accessibilityLiveRegion="polite">
+                {joinError}
+              </Text>
+            )}
             <Button
               title="Join battle"
               variant="violet"
@@ -268,6 +354,11 @@ const makeStyles = (colors: Palette, scheme: ColorScheme) =>
     },
     joinButton: {
       marginTop: spacing.lg,
+    },
+    joinError: {
+      ...typography.small,
+      color: colors.errorText,
+      marginTop: spacing.sm,
     },
     sectionTitle: {
       ...typography.cardTitle,

@@ -3,6 +3,7 @@ import { Animated, Easing, StyleSheet, Text, TextStyle, View } from 'react-nativ
 import Svg, { Circle } from 'react-native-svg';
 import { useTheme } from '../../context/ThemeContext';
 import { useReduceMotion, useSecondsLeft } from '../../hooks/useNow';
+import { serverNow } from '../../services/serverClock';
 import { fonts } from '../../theme/typography';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
@@ -60,7 +61,7 @@ export function DeadlineRing({
       progress.stopAnimation();
       return;
     }
-    const remaining = Math.max(0, endsAt - Date.now());
+    const remaining = Math.max(0, endsAt - serverNow());
     progress.setValue(Math.min(1, remaining / totalMs));
     if (reduceMotion) {
       return;

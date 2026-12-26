@@ -3,12 +3,31 @@ import { ScoredQuizAnswer } from './quiz';
 
 /**
  * Battle Mode contract. Screens read everything through useBattle(battleId), which returns
- * UseBattleResult. The mock engine implements it today; the real (Firebase) service will
- * implement the same interface later, so screens don't change.
+ * UseBattleResult. The real service (backend + Firebase RTDB, src/services/battleService.ts)
+ * and the demo mock (EXPO_PUBLIC_BATTLE_MOCK=true) both implement it.
  */
 
-/** 'idle' = no active battle with this id (never created, or left). */
-export type BattlePhase = 'idle' | 'lobby' | 'countdown' | 'question' | 'round' | 'finished';
+/**
+ * 'idle' = no active battle with this id (never created, or left).
+ * 'cancelled' = the host ended it before it started (or the server lost it).
+ */
+export type BattlePhase = 'idle' | 'lobby' | 'countdown' | 'question' | 'round' | 'finished' | 'cancelled';
+
+/** 'reconnecting' = the live connection dropped mid-battle; listeners resume on their own. */
+export type BattleConnection = 'online' | 'reconnecting';
+
+/** A short message to show as a toast; a new id means a new message (even with the same text). */
+export interface BattleNotice {
+  id: number;
+  message: string;
+}
+
+/** What happened after pressing Rematch. */
+export type RematchResult =
+  /** The host's new battle: go to its lobby. */
+  | { kind: 'hosting'; battleId: string }
+  /** Not the host: go back to Battle home and join the host's new code. */
+  | { kind: 'joinNewCode' };
 
 export interface BattleDeckRef {
   id: string;
@@ -118,9 +137,9 @@ export interface BattleActions {
   answer: (optionIndex: number) => void;
   /** Leaves the battle (stops everything for this client). */
   leave: () => void;
-  /** Back to the lobby with the same players and fresh scores. */
-  rematch: () => void;
-  /** Host only, in the lobby. */
+  /** After the battle: the host starts a new one with the same deck and settings. */
+  rematch: () => Promise<RematchResult>;
+  /** Host only, in the lobby. Only when canChangeDeck is true. */
   changeDeck: (deck: BattleDeckRef) => void;
   /** Host only, in the lobby: number of questions (capped at the deck's count) and timer. */
   updateSettings: (settings: BattleSettings) => void;
@@ -145,11 +164,33 @@ export interface UseBattleResult {
   reveal: BattleReveal | null;
   /** Set once the battle has finished. */
   summary: BattleSummary | null;
+  /** The current answer couldn't be sent (after a retry); the tile stays locked. */
+  answerFailed: boolean;
+  connection: BattleConnection;
+  /** Latest toast-worthy message (e.g. "Too late"), or null. */
+  notice: BattleNotice | null;
+  /** Whether the lobby's deck can be swapped (the backend has no endpoint for it). */
+  canChangeDeck: boolean;
   actions: BattleActions;
 }
 
-/** Creating and joining battles; returns the battle id to pass to useBattle. */
+/** A saved battle to go back to, with the phase to open it in. */
+export interface ResumableBattle {
+  battleId: string;
+  phase: BattlePhase;
+}
+
+/** Creating, joining and resuming battles; returns the battle id to pass to useBattle. */
 export interface BattleService {
-  createBattle: (deck: BattleDeckRef, me: BattleProfile) => Promise<string>;
+  createBattle: (deck: BattleDeckRef, me: BattleProfile, settings?: BattleSettings) => Promise<string>;
   joinBattle: (code: string, me: BattleProfile) => Promise<string>;
+  /**
+   * The battle saved on this device (from an earlier session), if it's still waiting or running;
+   * re-attaches to it. Clears the saved id when it's over. Null when there's nothing to resume.
+   */
+  resumeSavedBattle: (me: BattleProfile) => Promise<ResumableBattle | null>;
+  /** True while this device is attached to a battle (listeners on). */
+  isAttached: () => boolean;
+  /** Logout: detach everything, sign out of Firebase and forget the saved battle. */
+  endSession: () => Promise<void>;
 }

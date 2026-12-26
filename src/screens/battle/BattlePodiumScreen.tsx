@@ -1,9 +1,10 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card } from '../../components';
+import { Button, Card, Toast } from '../../components';
 import { Podium } from '../../components/battle';
+import { useDecks } from '../../context/DecksContext';
 import { useFeedback } from '../../feedback';
 import { useBattle } from '../../hooks/useBattle';
 import { BattleStackParamList } from '../../navigation/types';
@@ -12,6 +13,7 @@ import { cardShadow, Palette } from '../../theme/colors';
 import { screenPadding, spacing } from '../../theme/spacing';
 import { fonts, typography } from '../../theme/typography';
 import { useThemedStyles } from '../../theme/useThemedStyles';
+import { describeBattleError } from '../../services/battleErrors';
 import { useConfirmLeave, usePhaseRoute } from './battleNavigation';
 
 type Props = NativeStackScreenProps<BattleStackParamList, 'BattlePodium'>;
@@ -48,7 +50,7 @@ export function BattlePodiumScreen({ navigation, route }: Props) {
   const battle = useBattle(battleId);
   const styles = useThemedStyles(makeStyles);
 
-  usePhaseRoute(navigation, 'BattlePodium', battleId, battle.phase);
+  usePhaseRoute(navigation, 'BattlePodium', battleId, battle.phase, battle.actions.leave);
   const done = useCallback(() => {
     battle.actions.leave();
     navigation.popToTop();
@@ -56,6 +58,40 @@ export function BattlePodiumScreen({ navigation, route }: Props) {
   useConfirmLeave(done);
 
   const { meta, summary } = battle;
+
+  // Battle results can count towards best scores: refresh the decks/attempts cache once.
+  const { refresh } = useDecks();
+  const refreshed = useRef(false);
+  useEffect(() => {
+    if (summary && !refreshed.current) {
+      refreshed.current = true;
+      refresh().catch(() => undefined);
+    }
+  }, [summary, refresh]);
+
+  const [rematchBusy, setRematchBusy] = useState(false);
+  const [rematchError, setRematchError] = useState<string | null>(null);
+  const handleRematch = async () => {
+    if (rematchBusy) {
+      return;
+    }
+    setRematchBusy(true);
+    setRematchError(null);
+    try {
+      const result = await battle.actions.rematch();
+      if (result.kind === 'hosting') {
+        // Same id (demo mock): the phase routing moves this screen to the lobby by itself.
+        if (result.battleId !== battleId) {
+          navigation.replace('BattleLobby', { battleId: result.battleId });
+        }
+      } else {
+        navigation.popTo('BattleHome', { notice: "Ask the host for the new code, then join it below." });
+      }
+    } catch (err) {
+      setRematchError(describeBattleError(err));
+      setRematchBusy(false);
+    }
+  };
 
   // The win flourish, once, only for 1st place.
   const { playWin } = useFeedback();
@@ -103,7 +139,7 @@ export function BattlePodiumScreen({ navigation, route }: Props) {
       </ScrollView>
 
       <View style={styles.footer}>
-        <Button title="Rematch" icon="refresh" onPress={battle.actions.rematch} />
+        <Button title="Rematch" icon="refresh" onPress={handleRematch} loading={rematchBusy} />
         <View style={styles.footerRow}>
           <Button
             title="Review answers"
@@ -114,6 +150,7 @@ export function BattlePodiumScreen({ navigation, route }: Props) {
           <Button title="Done" variant="secondary" onPress={done} style={styles.footerButton} />
         </View>
       </View>
+      <Toast message={rematchError} tone="warning" />
     </SafeAreaView>
   );
 }

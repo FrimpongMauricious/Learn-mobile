@@ -7,3 +7,4 @@ export * from './LeaderboardRow';
 export * from './PlayerAvatar';
 export * from './PlayerTile';
 export * from './Podium';
+export * from './ReconnectingBanner';

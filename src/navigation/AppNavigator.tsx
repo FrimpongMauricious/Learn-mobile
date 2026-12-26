@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import {
+  createNavigationContainerRef,
   DarkTheme,
   DefaultTheme,
   getFocusedRouteNameFromRoute,
@@ -8,11 +9,14 @@ import {
   Theme,
 } from '@react-navigation/native';
 import { createNativeStackNavigator, NativeStackNavigationOptions } from '@react-navigation/native-stack';
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppState } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoadingOverlay } from '../components';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { BATTLE_MOCK, battleService } from '../hooks/useBattle';
+import { readActiveBattle } from '../services/activeBattle';
 import { DeckDetailScreen } from '../screens/DeckDetailScreen';
 import { LibraryScreen } from '../screens/LibraryScreen';
 import { LoginScreen } from '../screens/LoginScreen';
@@ -164,8 +168,38 @@ function AppTabNavigator() {
   );
 }
 
+const navigationRef = createNavigationContainerRef<AppTabParamList>();
+
+/**
+ * When the app opens (or comes back to the foreground) with a battle saved on this phone, go to
+ * the Battle tab; Battle home then resumes the battle in its current phase (or clears it if over).
+ */
+function useResumeSavedBattle(userId: string | null, navigationReady: boolean) {
+  const check = useCallback(async () => {
+    if (BATTLE_MOCK || !userId || !navigationReady || battleService.isAttached()) {
+      return;
+    }
+    const saved = await readActiveBattle();
+    if (saved?.userId === userId && navigationRef.isReady()) {
+      navigationRef.navigate('Battle', { screen: 'BattleHome' });
+    }
+  }, [userId, navigationReady]);
+
+  useEffect(() => {
+    check();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        check();
+      }
+    });
+    return () => sub.remove();
+  }, [check]);
+}
+
 export function AppNavigator() {
   const { userId, isLoading } = useAuth();
+  const [navigationReady, setNavigationReady] = useState(false);
+  useResumeSavedBattle(userId, navigationReady);
   const { colors, scheme } = useTheme();
 
   // The navigation background matches the palette so there's no flash between screens.
@@ -191,7 +225,7 @@ export function AppNavigator() {
   }
 
   return (
-    <NavigationContainer theme={navigationTheme}>
+    <NavigationContainer ref={navigationRef} theme={navigationTheme} onReady={() => setNavigationReady(true)}>
       {userId === null ? <AuthNavigator /> : <AppTabNavigator />}
     </NavigationContainer>
   );

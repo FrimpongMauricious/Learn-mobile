@@ -17,10 +17,12 @@ interface AnswerTileProps {
   state: AnswerTileState;
   disabled: boolean;
   onPress: () => void;
+  /** A short line under the answer, e.g. "Answer not sent". */
+  note?: string;
 }
 
 /** One tile of the 2×2 answer grid. */
-export function AnswerTile({ index, text, state, disabled, onPress }: AnswerTileProps) {
+export function AnswerTile({ index, text, state, disabled, onPress, note }: AnswerTileProps) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const letter = LETTERS[index] ?? String(index + 1);
@@ -62,6 +64,14 @@ export function AnswerTile({ index, text, state, disabled, onPress }: AnswerTile
       <Text style={styles.text} numberOfLines={4}>
         {text}
       </Text>
+      {!!note && (
+        <View style={styles.noteRow}>
+          <Ionicons name="cloud-offline-outline" size={14} color={colors.hard} />
+          <Text style={styles.note} accessibilityLiveRegion="polite">
+            {note}
+          </Text>
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -125,5 +135,15 @@ const makeStyles = (colors: Palette, scheme: ColorScheme) =>
       ...typography.cardTitle,
       lineHeight: 20,
       color: colors.text,
+    },
+    noteRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      marginTop: -spacing.xs,
+    },
+    note: {
+      ...typography.caption,
+      color: colors.hard,
     },
   });

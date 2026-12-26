@@ -4,7 +4,7 @@ import React, { useCallback } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { IconButton, ProgressBar } from '../../components';
-import { LeaderboardRow } from '../../components/battle';
+import { LeaderboardRow, ReconnectingBanner } from '../../components/battle';
 import { useTheme } from '../../context/ThemeContext';
 import { useSecondsLeft } from '../../hooks/useNow';
 import { useBattle } from '../../hooks/useBattle';
@@ -24,7 +24,7 @@ export function BattleRoundScreen({ navigation, route }: Props) {
   const styles = useThemedStyles(makeStyles);
   const secondsLeft = useSecondsLeft(battle.phase === 'round' ? battle.phaseEndsAt : null);
 
-  usePhaseRoute(navigation, 'BattleRound', battleId, battle.phase);
+  usePhaseRoute(navigation, 'BattleRound', battleId, battle.phase, battle.actions.leave);
   const leave = useCallback(() => {
     battle.actions.leave();
     navigation.popToTop();
@@ -86,6 +86,7 @@ export function BattleRoundScreen({ navigation, route }: Props) {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      <ReconnectingBanner connection={battle.connection} />
       <View style={styles.header}>
         <IconButton icon="close" variant="outlined" onPress={confirmLeave} accessibilityLabel="Leave battle" />
         <Text style={styles.headerTitle} numberOfLines={1}>

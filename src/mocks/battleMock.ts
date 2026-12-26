@@ -1,4 +1,4 @@
-// MOCK: replace with real battle service.
+// MOCK: only used when EXPO_PUBLIC_BATTLE_MOCK=true (see src/hooks/useBattle.ts).
 // Everything in this file is fake data plus a timer-driven engine so the Battle screens can be
 // tapped through without a backend. The real (Firebase) service will implement the same
 // UseBattleResult / BattleService interfaces from src/types/battle.ts.
@@ -21,6 +21,7 @@ import {
   BattleReveal,
   BattleService,
   BattleSettings,
+  RematchResult,
   BattleSummary,
   LeaderboardEntry,
   Question,
@@ -431,10 +432,12 @@ const actions: BattleActions = {
     engine = null;
     emit();
   },
-  rematch: () => {
+  // MOCK: same players back in the same lobby (the real service creates a new battle).
+  rematch: async (): Promise<RematchResult> => {
     if (!engine) {
-      return;
+      return { kind: 'joinNewCode' };
     }
+    const battleId = engine.id;
     clearTimers();
     update((s) => {
       s.phase = 'lobby';
@@ -446,6 +449,7 @@ const actions: BattleActions = {
       s.summary = null;
     });
     scheduleHostAutoStart();
+    return { kind: 'hosting', battleId };
   },
   changeDeck: (deck: BattleDeckRef) => {
     update((s) => {
@@ -471,12 +475,17 @@ const actions: BattleActions = {
 
 // MOCK: replace with real battle service.
 export const mockBattleService: BattleService = {
-  createBattle: async (deck, me) => {
+  createBattle: async (deck, me, settings) => {
     if (!canBattleWithDeck(deckQuestionCount(deck))) {
       throw new Error(DECK_TOO_SMALL_MESSAGE);
     }
     clearTimers();
     engine = newEngine(deck, ME_ID, [mePlayer(me)]);
+    if (settings) {
+      const next = clampBattleSettings(settings, deckQuestionCount(deck));
+      engine.questionCount = next.questionCount;
+      engine.secondsPerQuestion = next.secondsPerQuestion;
+    }
     emit();
     // MOCK: friends join over the next few seconds.
     schedule(() => update((s) => void s.players.push(AMA)), 1200);
@@ -491,6 +500,14 @@ export const mockBattleService: BattleService = {
     emit();
     scheduleHostAutoStart();
     return engine.id;
+  },
+  // MOCK: nothing is saved across app restarts.
+  resumeSavedBattle: async () => null,
+  isAttached: () => engine !== null,
+  endSession: async () => {
+    clearTimers();
+    engine = null;
+    emit();
   },
 };
 
@@ -520,6 +537,10 @@ const IDLE: UseBattleResult = {
   answeredPlayerIds: [],
   reveal: null,
   summary: null,
+  answerFailed: false,
+  connection: 'online',
+  notice: null,
+  canChangeDeck: true,
   actions,
 };
 
@@ -562,6 +583,10 @@ function buildSnapshot(): UseBattleResult {
     answeredPlayerIds: Object.keys(answers),
     reveal: s.reveal,
     summary: s.summary,
+    answerFailed: false,
+    connection: 'online',
+    notice: null,
+    canChangeDeck: true,
     actions,
   };
 }

@@ -3,7 +3,7 @@ import React, { useCallback, useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { IconButton } from '../../components';
-import { AvatarStack, CountdownRing } from '../../components/battle';
+import { AvatarStack, CountdownRing, ReconnectingBanner } from '../../components/battle';
 import { useFeedback } from '../../feedback';
 import { useBattle } from '../../hooks/useBattle';
 import { useSecondsLeft } from '../../hooks/useNow';
@@ -26,7 +26,7 @@ export function BattleCountdownScreen({ navigation, route }: Props) {
   const battle = useBattle(battleId);
   const styles = useThemedStyles(makeStyles);
 
-  usePhaseRoute(navigation, 'BattleCountdown', battleId, battle.phase);
+  usePhaseRoute(navigation, 'BattleCountdown', battleId, battle.phase, battle.actions.leave);
   const leave = useCallback(() => {
     battle.actions.leave();
     navigation.popToTop();
@@ -47,6 +47,7 @@ export function BattleCountdownScreen({ navigation, route }: Props) {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      <ReconnectingBanner connection={battle.connection} />
       <View style={styles.top}>
         <IconButton icon="close" variant="outlined" onPress={confirmLeave} accessibilityLabel="Leave battle" />
         <View style={styles.chipWrap}>

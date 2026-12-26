@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, DeckTile, IconButton, Toast } from '../../components';
-import { CodeDisplay, EmptyPlayerTile, PlayerTile } from '../../components/battle';
+import { CodeDisplay, EmptyPlayerTile, PlayerTile, ReconnectingBanner } from '../../components/battle';
 import { useDecks } from '../../context/DecksContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useBattle } from '../../hooks/useBattle';
@@ -35,10 +35,10 @@ export function BattleLobbyScreen({ navigation, route }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Settings only change while the battle is waiting in the lobby, and only by the host.
   const canEditSettings = isHost && battle.phase === 'lobby';
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; tone: 'success' | 'warning' } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  usePhaseRoute(navigation, 'BattleLobby', battleId, battle.phase);
+  usePhaseRoute(navigation, 'BattleLobby', battleId, battle.phase, actions.leave);
 
   // Leaving the lobby any way except moving on to the game (a replace) leaves the battle.
   useEffect(
@@ -60,13 +60,23 @@ export function BattleLobbyScreen({ navigation, route }: Props) {
     []
   );
 
-  const showToast = (message: string) => {
+  const showToast = (message: string, tone: 'success' | 'warning' = 'success') => {
     if (toastTimer.current) {
       clearTimeout(toastTimer.current);
     }
-    setToast(message);
+    setToast({ message, tone });
     toastTimer.current = setTimeout(() => setToast(null), TOAST_DURATION_MS);
   };
+
+  // Server errors (e.g. a failed Start or settings change) arrive as notices.
+  const noticeId = battle.notice?.id ?? null;
+  const noticeText = battle.notice?.message ?? null;
+  useEffect(() => {
+    if (noticeId !== null && noticeText) {
+      showToast(noticeText, 'warning');
+    }
+    // showToast only touches refs and state setters, so it isn't a dependency.
+  }, [noticeId, noticeText]);
 
   useEffect(() => {
     if (!canEditSettings) {
@@ -103,6 +113,7 @@ export function BattleLobbyScreen({ navigation, route }: Props) {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
+      <ReconnectingBanner connection={battle.connection} />
       <View style={styles.header}>
         <IconButton
           icon="chevron-back"
@@ -138,7 +149,7 @@ export function BattleLobbyScreen({ navigation, route }: Props) {
               )}
             </View>
           </Pressable>
-          {isHost && (
+          {isHost && battle.canChangeDeck && (
             <Pressable
               onPress={() => setPickerOpen(true)}
               disabled={(decks?.length ?? 0) === 0}
@@ -198,7 +209,7 @@ export function BattleLobbyScreen({ navigation, route }: Props) {
         onPick={handleChangeDeck}
         onClose={() => setPickerOpen(false)}
       />
-      <Toast message={toast} />
+      <Toast message={toast?.message ?? null} tone={toast?.tone} />
     </SafeAreaView>
   );
 }

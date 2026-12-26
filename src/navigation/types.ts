@@ -20,7 +20,8 @@ export type LibraryStackParamList = {
 
 /** Every battle screen after Home takes the id of the battle it shows. */
 export type BattleStackParamList = {
-  BattleHome: undefined;
+  /** notice: a one-off hint, e.g. after a rematch "join the host's new code". */
+  BattleHome: { notice?: string } | undefined;
   BattleLobby: { battleId: string };
   BattleCountdown: { battleId: string };
   BattleQuestion: { battleId: string };

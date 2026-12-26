@@ -1,6 +1,12 @@
 import axios from 'axios';
 import {
+  AnswerAcceptedResponse,
+  BattleInfoResponse,
+  BattleResultsResponse,
+  BattleSettings,
+  BattleSnapshotResponse,
   Deck,
+  FirebaseTokenResponse,
   DeckCreatePayload,
   DeckParsedContentResponse,
   DeckRenamePayload,
@@ -19,9 +25,13 @@ const BACKEND_URL = getBaseUrl('backend');
 
 const BACKEND_TIMEOUT_MS = 30_000;
 
+/** Battle / Firebase endpoints whose 503 ("Battles are not configured") screens must recognise. */
+const BATTLE_URL = /^\/api\/(battles|firebase)(\/|$)/;
+
 const backendClient = attachInterceptors(
   axios.create({ baseURL: BACKEND_URL, timeout: BACKEND_TIMEOUT_MS }),
-  'backend'
+  'backend',
+  { passThroughServerError: (error) => error.response?.status === 503 && BATTLE_URL.test(error.config?.url ?? '') }
 );
 
 export async function login(payload: LoginPayload): Promise<User> {
@@ -109,5 +119,79 @@ export async function getQuizAttemptsByUser(userId: string): Promise<QuizAttempt
 
 export async function createQuizAttempt(payload: QuizAttemptPayload): Promise<QuizAttempt> {
   const { data } = await backendClient.post<QuizAttempt>('/api/quiz-attempts', payload);
+  return data;
+}
+
+// ---- Battle Mode ------------------------------------------------------------------------------
+// TEMPORARY: userId is a query param on every call, like the other endpoints, until JWT auth.
+
+/** A Firebase custom token for this user, plus the server's clock. */
+export async function getFirebaseToken(userId: string): Promise<FirebaseTokenResponse> {
+  const { data } = await backendClient.get<FirebaseTokenResponse>('/api/firebase/token', { params: { userId } });
+  return data;
+}
+
+export async function createBattle(
+  userId: string,
+  payload: { deckId: string } & BattleSettings
+): Promise<BattleInfoResponse> {
+  const { data } = await backendClient.post<BattleInfoResponse>('/api/battles', payload, { params: { userId } });
+  return data;
+}
+
+export async function joinBattle(userId: string, code: string): Promise<BattleInfoResponse> {
+  const { data } = await backendClient.post<BattleInfoResponse>('/api/battles/join', { code }, { params: { userId } });
+  return data;
+}
+
+export async function updateBattleSettings(
+  battleId: string,
+  userId: string,
+  settings: BattleSettings
+): Promise<BattleInfoResponse> {
+  const { data } = await backendClient.patch<BattleInfoResponse>(`/api/battles/${battleId}/settings`, settings, {
+    params: { userId },
+  });
+  return data;
+}
+
+export async function startBattle(battleId: string, userId: string): Promise<BattleInfoResponse> {
+  const { data } = await backendClient.post<BattleInfoResponse>(`/api/battles/${battleId}/start`, null, {
+    params: { userId },
+  });
+  return data;
+}
+
+export async function leaveBattle(battleId: string, userId: string): Promise<void> {
+  await backendClient.post(`/api/battles/${battleId}/leave`, null, { params: { userId } });
+}
+
+/** option is the chosen option's exact text, as published in questions/{index}.options. */
+export async function answerBattleQuestion(
+  battleId: string,
+  userId: string,
+  questionIndex: number,
+  option: string
+): Promise<AnswerAcceptedResponse> {
+  const { data } = await backendClient.post<AnswerAcceptedResponse>(
+    `/api/battles/${battleId}/answer`,
+    { questionIndex, option },
+    { params: { userId } }
+  );
+  return data;
+}
+
+/** Current state (meta + players + serverTime), for recovering after a reconnect or restart. */
+export async function getBattleSnapshot(battleId: string, userId: string): Promise<BattleSnapshotResponse> {
+  const { data } = await backendClient.get<BattleSnapshotResponse>(`/api/battles/${battleId}`, {
+    params: { userId },
+  });
+  return data;
+}
+
+export async function getBattleResults(battleId: string, userId: string): Promise<BattleResultsResponse> {
+  const { data } = await backendClient.get<BattleResultsResponse>(`/api/battles/${battleId}/results`, {
+    params: { userId },
+  });
   return data;
 }

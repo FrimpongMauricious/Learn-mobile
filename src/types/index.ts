@@ -5,3 +5,4 @@ export * from './parser';
 export * from './quiz';
 export * from './errors';
 export * from './battle';
+export * from './battleApi';
