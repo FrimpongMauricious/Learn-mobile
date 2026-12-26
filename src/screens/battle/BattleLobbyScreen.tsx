@@ -1,5 +1,6 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useEffect, useRef, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, DeckTile, IconButton, Toast } from '../../components';
@@ -13,8 +14,10 @@ import { cardShadow, Palette } from '../../theme/colors';
 import { MIN_TOUCH, screenPadding, spacing } from '../../theme/spacing';
 import { fonts, typography } from '../../theme/typography';
 import { useThemedStyles } from '../../theme/useThemedStyles';
-import { BattleDeckRef, BattlePlayer } from '../../types';
+import { BattleDeckRef, BattlePlayer, BattleSettings } from '../../types';
+import { battleSettingsLabel } from '../../utils/battleSettings';
 import { usePhaseRoute } from './battleNavigation';
+import { BattleSettingsSheet } from './BattleSettingsSheet';
 import { DeckPickerSheet } from './DeckPickerSheet';
 
 type Props = NativeStackScreenProps<BattleStackParamList, 'BattleLobby'>;
@@ -29,6 +32,9 @@ export function BattleLobbyScreen({ navigation, route }: Props) {
   const styles = useThemedStyles(makeStyles);
   const { decks } = useDecks();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  // Settings only change while the battle is waiting in the lobby, and only by the host.
+  const canEditSettings = isHost && battle.phase === 'lobby';
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -60,6 +66,17 @@ export function BattleLobbyScreen({ navigation, route }: Props) {
     }
     setToast(message);
     toastTimer.current = setTimeout(() => setToast(null), TOAST_DURATION_MS);
+  };
+
+  useEffect(() => {
+    if (!canEditSettings) {
+      setSettingsOpen(false);
+    }
+  }, [canEditSettings]);
+
+  const handleSaveSettings = (settings: BattleSettings) => {
+    setSettingsOpen(false);
+    actions.updateSettings(settings);
   };
 
   const handleChangeDeck = (deck: BattleDeckRef) => {
@@ -99,14 +116,28 @@ export function BattleLobbyScreen({ navigation, route }: Props) {
       <ScrollView contentContainerStyle={styles.content}>
         <Card style={styles.deckCard}>
           <DeckTile deckId={meta.deck.id} title={meta.deck.title} size={44} />
-          <View style={styles.flexText}>
+          <Pressable
+            style={styles.flexText}
+            onPress={() => setSettingsOpen(true)}
+            disabled={!canEditSettings}
+            accessibilityRole={canEditSettings ? 'button' : 'text'}
+            accessibilityHint={canEditSettings ? 'Opens battle settings' : undefined}
+          >
             <Text style={styles.deckTitle} numberOfLines={1}>
               {meta.deck.title}
             </Text>
-            <Text style={styles.deckMeta} numberOfLines={1}>
-              {meta.questionCount} questions · {meta.secondsPerQuestion}s each
-            </Text>
-          </View>
+            <View style={styles.metaRow}>
+              <Text style={styles.deckMeta} numberOfLines={1}>
+                {battleSettingsLabel(meta)}
+              </Text>
+              {canEditSettings && (
+                <>
+                  <Ionicons name="options-outline" size={14} color={colors.accentText} />
+                  <Text style={styles.settingsLink}>Settings</Text>
+                </>
+              )}
+            </View>
+          </Pressable>
           {isHost && (
             <Pressable
               onPress={() => setPickerOpen(true)}
@@ -154,6 +185,13 @@ export function BattleLobbyScreen({ navigation, route }: Props) {
         )}
       </View>
 
+      <BattleSettingsSheet
+        visible={settingsOpen}
+        settings={meta}
+        deckQuestionCount={meta.deckQuestionCount}
+        onSave={handleSaveSettings}
+        onClose={() => setSettingsOpen(false)}
+      />
       <DeckPickerSheet
         visible={pickerOpen}
         decks={decks ?? []}
@@ -211,11 +249,22 @@ const makeStyles = (colors: Palette, scheme: ColorScheme) =>
       ...typography.cardTitle,
       color: colors.text,
     },
+    metaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      marginTop: 2,
+    },
     deckMeta: {
       ...typography.bodyRegular,
       fontSize: 14,
       color: colors.textMuted,
-      marginTop: 2,
+      flexShrink: 1,
+    },
+    settingsLink: {
+      ...typography.caption,
+      fontSize: 13,
+      color: colors.accentText,
     },
     changeButton: {
       minHeight: MIN_TOUCH,

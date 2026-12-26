@@ -1,16 +1,19 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { IconButton } from '../../components';
 import { AvatarStack, CountdownRing } from '../../components/battle';
+import { useFeedback } from '../../feedback';
 import { useBattle } from '../../hooks/useBattle';
+import { useSecondsLeft } from '../../hooks/useNow';
 import { BattleStackParamList } from '../../navigation/types';
 import { ColorScheme } from '../../context/ThemeContext';
 import { Palette } from '../../theme/colors';
 import { MIN_TOUCH, radius, screenPadding, spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useThemedStyles } from '../../theme/useThemedStyles';
+import { battleSettingsLabel } from '../../utils/battleSettings';
 import { useConfirmLeave, usePhaseRoute } from './battleNavigation';
 
 type Props = NativeStackScreenProps<BattleStackParamList, 'BattleCountdown'>;
@@ -32,6 +35,16 @@ export function BattleCountdownScreen({ navigation, route }: Props) {
 
   const { meta, players } = battle;
 
+  // A tick on each number of the 3-2-1.
+  const { playTick } = useFeedback();
+  const isCounting = battle.phase === 'countdown';
+  const secondsLeft = useSecondsLeft(isCounting ? battle.phaseEndsAt : null);
+  useEffect(() => {
+    if (isCounting && secondsLeft > 0) {
+      playTick();
+    }
+  }, [isCounting, secondsLeft, playTick]);
+
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <View style={styles.top}>
@@ -40,7 +53,7 @@ export function BattleCountdownScreen({ navigation, route }: Props) {
           {meta && (
             <View style={styles.deckChip}>
               <Text style={styles.deckChipText} numberOfLines={1}>
-                {meta.deck.title} · {meta.questionCount} questions
+                {meta.deck.title} · {battleSettingsLabel(meta)}
               </Text>
             </View>
           )}

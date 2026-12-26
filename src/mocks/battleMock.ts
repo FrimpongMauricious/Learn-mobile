@@ -4,6 +4,12 @@
 // UseBattleResult / BattleService interfaces from src/types/battle.ts.
 
 import { useSyncExternalStore } from 'react';
+import {
+  canBattleWithDeck,
+  clampBattleSettings,
+  DECK_TOO_SMALL_MESSAGE,
+  DEFAULT_BATTLE_SETTINGS,
+} from '../utils/battleSettings';
 import { nameInitials } from '../utils/format';
 import {
   BattleActions,
@@ -14,6 +20,7 @@ import {
   BattleProfile,
   BattleReveal,
   BattleService,
+  BattleSettings,
   BattleSummary,
   LeaderboardEntry,
   Question,
@@ -27,7 +34,6 @@ import {
 
 export const MOCK_BATTLE_CODE = 'K7QX9';
 export const MOCK_DECK: BattleDeckRef = { id: 'mock-deck-cpu', title: 'CPU Scheduling' };
-export const MOCK_SECONDS_PER_QUESTION = 15;
 export const MOCK_MAX_PLAYERS = 6;
 
 const COUNTDOWN_MS = 3000;
@@ -100,6 +106,10 @@ interface EngineState {
   hostId: string;
   players: MockPlayer[];
   phase: BattlePhase;
+  /** MOCK: the host's settings; questions is rebuilt from questionCount when a game starts. */
+  questionCount: number;
+  secondsPerQuestion: number;
+  questions: Question[];
   questionIndex: number;
   phaseEndsAt: number | null;
   questionStartedAt: number;
@@ -135,7 +145,24 @@ export function pointsFor(correct: boolean, elapsedMs: number, durationMs: numbe
 }
 
 function durationMs() {
-  return MOCK_SECONDS_PER_QUESTION * 1000;
+  return (engine?.secondsPerQuestion ?? DEFAULT_BATTLE_SETTINGS.secondsPerQuestion) * 1000;
+}
+
+/** MOCK: the sample deck's size, unless the picked deck says how many questions it has. */
+function deckQuestionCount(deck: BattleDeckRef): number {
+  return deck.questionCount ?? MOCK_QUESTIONS.length;
+}
+
+/**
+ * MOCK: the questions for one game. Real decks aren't loaded here, so the sample questions are
+ * repeated (with unique ids) when the host picks more than there are.
+ */
+function buildQuestions(count: number): Question[] {
+  return Array.from({ length: count }, (_, i) => {
+    const sample = MOCK_QUESTIONS[i % MOCK_QUESTIONS.length];
+    const pass = Math.floor(i / MOCK_QUESTIONS.length);
+    return pass === 0 ? sample : { ...sample, id: `${sample.id}-r${pass}` };
+  });
 }
 
 function ranking(scores: Record<string, number>, players: MockPlayer[]): string[] {
@@ -176,7 +203,7 @@ function startQuestion(index: number) {
     s.reveal = null;
   });
 
-  const question = MOCK_QUESTIONS[index];
+  const question = engine?.questions[index] ?? MOCK_QUESTIONS[0];
   const correctIndex = question.options.indexOf(question.correctAnswer);
 
   // MOCK: other players "answer" at random times.
@@ -204,7 +231,7 @@ function recordAnswer(playerId: string, optionIndex: number) {
   if (current[playerId]) {
     return; // Locked in already.
   }
-  const question = MOCK_QUESTIONS[engine.questionIndex];
+  const question = engine.questions[engine.questionIndex];
   const correct = question.options[optionIndex] === question.correctAnswer;
   const elapsedMs = Date.now() - engine.questionStartedAt;
   update((s) => {
@@ -229,7 +256,7 @@ function closeQuestion() {
   clearTimers();
   const s = engine;
   const index = s.questionIndex;
-  const question = MOCK_QUESTIONS[index];
+  const question = s.questions[index];
   const answers = s.answers[index] ?? {};
 
   const before = ranking(s.scores, s.players);
@@ -280,7 +307,7 @@ function closeQuestion() {
       state.phaseEndsAt = Date.now() + ROUND_RESULTS_MS;
     });
     schedule(() => {
-      if (index + 1 < MOCK_QUESTIONS.length) {
+      if (index + 1 < (engine?.questions.length ?? 0)) {
         startQuestion(index + 1);
       } else {
         finish();
@@ -297,7 +324,7 @@ function finish() {
     let bestStreak = 0;
     let answeredMs = 0;
     let answeredCount = 0;
-    const reviewAnswers: ScoredQuizAnswer[] = MOCK_QUESTIONS.map((question, i) => {
+    const reviewAnswers: ScoredQuizAnswer[] = s.questions.map((question, i) => {
       const mine = s.answers[i]?.[ME_ID];
       if (mine) {
         answeredMs += mine.elapsedMs;
@@ -323,7 +350,7 @@ function finish() {
     s.summary = {
       myRank: order.indexOf(ME_ID) + 1,
       correct,
-      total: MOCK_QUESTIONS.length,
+      total: s.questions.length,
       avgAnswerSeconds: answeredCount > 0 ? answeredMs / answeredCount / 1000 : null,
       bestStreak,
       standings: order.map((playerId, i) => {
@@ -342,7 +369,7 @@ function finish() {
           result: fromRound?.result ?? 'missed',
         };
       }),
-      review: { questions: MOCK_QUESTIONS, answers: reviewAnswers },
+      review: { questions: s.questions, answers: reviewAnswers },
     };
   });
 }
@@ -352,6 +379,7 @@ function startCountdown() {
   update((s) => {
     s.phase = 'countdown';
     s.phaseEndsAt = Date.now() + COUNTDOWN_MS;
+    s.questions = buildQuestions(s.questionCount);
     s.questionIndex = 0;
     s.answers = {};
     s.scores = Object.fromEntries(s.players.map((p) => [p.id, 0]));
@@ -370,6 +398,7 @@ function scheduleHostAutoStart() {
 
 function newEngine(deck: BattleDeckRef, hostId: string, players: MockPlayer[]): EngineState {
   battleCounter += 1;
+  const settings = clampBattleSettings(DEFAULT_BATTLE_SETTINGS, deckQuestionCount(deck));
   return {
     id: `mock-battle-${battleCounter}`,
     code: MOCK_BATTLE_CODE,
@@ -377,6 +406,9 @@ function newEngine(deck: BattleDeckRef, hostId: string, players: MockPlayer[]): 
     hostId,
     players,
     phase: 'lobby',
+    questionCount: settings.questionCount,
+    secondsPerQuestion: settings.secondsPerQuestion,
+    questions: buildQuestions(settings.questionCount),
     questionIndex: 0,
     phaseEndsAt: null,
     questionStartedAt: 0,
@@ -417,8 +449,21 @@ const actions: BattleActions = {
   },
   changeDeck: (deck: BattleDeckRef) => {
     update((s) => {
-      if (s.phase === 'lobby' && s.hostId === ME_ID) {
+      // Decks with too few questions can't host (the picker disables them too).
+      if (s.phase === 'lobby' && s.hostId === ME_ID && canBattleWithDeck(deckQuestionCount(deck))) {
         s.deck = deck;
+        // A smaller deck lowers the question count to fit.
+        s.questionCount = clampBattleSettings(s, deckQuestionCount(deck)).questionCount;
+      }
+    });
+  },
+  // MOCK: applied to the shared store, so every lobby view updates at once (Firebase later).
+  updateSettings: (settings: BattleSettings) => {
+    update((s) => {
+      if (s.phase === 'lobby' && s.hostId === ME_ID) {
+        const next = clampBattleSettings(settings, deckQuestionCount(s.deck));
+        s.questionCount = next.questionCount;
+        s.secondsPerQuestion = next.secondsPerQuestion;
       }
     });
   },
@@ -427,6 +472,9 @@ const actions: BattleActions = {
 // MOCK: replace with real battle service.
 export const mockBattleService: BattleService = {
   createBattle: async (deck, me) => {
+    if (!canBattleWithDeck(deckQuestionCount(deck))) {
+      throw new Error(DECK_TOO_SMALL_MESSAGE);
+    }
     clearTimers();
     engine = newEngine(deck, ME_ID, [mePlayer(me)]);
     emit();
@@ -438,7 +486,7 @@ export const mockBattleService: BattleService = {
   joinBattle: async (code, me) => {
     clearTimers();
     // MOCK: any code joins Ama's CPU Scheduling battle.
-    engine = newEngine(MOCK_DECK, AMA.id, [AMA, KOJO, mePlayer(me)]);
+    engine = newEngine({ ...MOCK_DECK, questionCount: MOCK_QUESTIONS.length }, AMA.id, [AMA, KOJO, mePlayer(me)]);
     engine.code = code.toUpperCase();
     emit();
     scheduleHostAutoStart();
@@ -481,7 +529,7 @@ function buildSnapshot(): UseBattleResult {
     return IDLE;
   }
   const players = s.players.map((p) => toPlayer(p, s));
-  const question = MOCK_QUESTIONS[s.questionIndex];
+  const question = s.questions[s.questionIndex] ?? MOCK_QUESTIONS[0];
   const answers = s.answers[s.questionIndex] ?? {};
   const showQuestion = s.phase === 'question' || s.phase === 'round';
   return {
@@ -489,8 +537,9 @@ function buildSnapshot(): UseBattleResult {
       id: s.id,
       code: s.code,
       deck: s.deck,
-      questionCount: MOCK_QUESTIONS.length,
-      secondsPerQuestion: MOCK_SECONDS_PER_QUESTION,
+      questionCount: s.questionCount,
+      secondsPerQuestion: s.secondsPerQuestion,
+      deckQuestionCount: deckQuestionCount(s.deck),
       maxPlayers: MOCK_MAX_PLAYERS,
       hostId: s.hostId,
     },

@@ -15,14 +15,15 @@ import { MIN_TOUCH, radius, screenPadding, spacing } from '../../theme/spacing';
 import { fonts, typography } from '../../theme/typography';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { BattleDeckRef, BattleProfile } from '../../types';
+import { DEFAULT_BATTLE_SETTINGS } from '../../utils/battleSettings';
 import { DeckPickerSheet } from './DeckPickerSheet';
 
 type Props = NativeStackScreenProps<BattleStackParamList, 'BattleHome'>;
 
-// MOCK: replace with real battle service — these come from the battle config later.
+// The defaults a new battle starts with; the host can change them in the lobby.
 const HOW_IT_WORKS = [
-  { value: '10', label: 'questions' },
-  { value: '15s', label: 'per question' },
+  { value: String(DEFAULT_BATTLE_SETTINGS.questionCount), label: 'questions' },
+  { value: `${DEFAULT_BATTLE_SETTINGS.secondsPerQuestion}s`, label: 'per question' },
   { value: '1000', label: 'max points' },
 ];
 

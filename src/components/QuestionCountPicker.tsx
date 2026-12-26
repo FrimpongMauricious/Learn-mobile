@@ -17,17 +17,24 @@ interface ChipProps {
   label: string;
   selected: boolean;
   onPress: () => void;
+  disabled?: boolean;
 }
 
 /** Pill chip: surface + border when off, accent fill when on. */
-export function Chip({ label, selected, onPress }: ChipProps) {
+export function Chip({ label, selected, onPress, disabled = false }: ChipProps) {
   const styles = useThemedStyles(makeStyles);
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.chip, selected && styles.chipSelected, pressed && !selected && styles.chipPressed]}
+      disabled={disabled}
+      style={({ pressed }) => [
+        styles.chip,
+        selected && styles.chipSelected,
+        pressed && !selected && styles.chipPressed,
+        disabled && styles.chipDisabled,
+      ]}
       accessibilityRole="radio"
-      accessibilityState={{ selected }}
+      accessibilityState={{ selected, disabled }}
     >
       <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{label}</Text>
     </Pressable>
@@ -108,6 +115,9 @@ const makeStyles = (colors: Palette) =>
     },
     chipPressed: {
       backgroundColor: colors.surfaceAlt,
+    },
+    chipDisabled: {
+      opacity: 0.4,
     },
     chipText: {
       ...typography.body,

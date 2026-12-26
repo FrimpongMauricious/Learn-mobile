@@ -1,9 +1,10 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card } from '../../components';
 import { Podium } from '../../components/battle';
+import { useFeedback } from '../../feedback';
 import { useBattle } from '../../hooks/useBattle';
 import { BattleStackParamList } from '../../navigation/types';
 import { ColorScheme } from '../../context/ThemeContext';
@@ -55,6 +56,18 @@ export function BattlePodiumScreen({ navigation, route }: Props) {
   useConfirmLeave(done);
 
   const { meta, summary } = battle;
+
+  // The win flourish, once, only for 1st place.
+  const { playWin } = useFeedback();
+  const wonPlayed = useRef(false);
+  const isWinner = summary?.myRank === 1;
+  useEffect(() => {
+    if (isWinner && !wonPlayed.current) {
+      wonPlayed.current = true;
+      playWin();
+    }
+  }, [isWinner, playWin]);
+
   if (!meta || !summary) {
     return <SafeAreaView style={styles.container} edges={['top', 'bottom']} />;
   }

@@ -6,12 +6,13 @@ import {
 } from '@expo-google-fonts/inter';
 import { SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
 import { useFonts } from 'expo-font';
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from './src/context/AuthContext';
 import { DecksProvider } from './src/context/DecksContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
+import { initFeedback } from './src/feedback';
 import { AppNavigator } from './src/navigation/AppNavigator';
 
 /** Holds a plain themed view until the fonts and the saved theme preference are loaded. */
@@ -45,6 +46,11 @@ function AppShell() {
 }
 
 export default function App() {
+  // Preload sound effects and read the Sound / Vibration switches once.
+  useEffect(() => {
+    initFeedback();
+  }, []);
+
   return (
     <SafeAreaProvider>
       <ThemeProvider>

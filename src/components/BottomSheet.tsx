@@ -23,18 +23,25 @@ export interface BottomSheetAction {
   destructive?: boolean;
   /** Tints the icon in accentText (e.g. the main action). */
   highlighted?: boolean;
+  /** Greyed out and not tappable; the subtitle can say why. */
+  disabled?: boolean;
 }
 
 interface BottomSheetProps {
   visible: boolean;
   /** Content shown above the actions, e.g. a deck summary row. */
   header?: React.ReactNode;
-  actions: BottomSheetAction[];
+  /** Action rows; leave empty when the sheet shows custom content instead. */
+  actions?: BottomSheetAction[];
+  /** Custom content (e.g. a settings form), shown in the scroll area after any actions. */
+  children?: React.ReactNode;
+  /** A primary button above Cancel (e.g. Save). */
+  confirm?: { title: string; onPress: () => void; disabled?: boolean };
   onClose: () => void;
 }
 
 /** A Modal that slides up: scrim, rounded sheet with a handle, action rows and a Cancel pill. */
-export function BottomSheet({ visible, header, actions, onClose }: BottomSheetProps) {
+export function BottomSheet({ visible, header, actions = [], children, confirm, onClose }: BottomSheetProps) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
 
@@ -64,8 +71,10 @@ export function BottomSheet({ visible, header, actions, onClose }: BottomSheetPr
                 <Pressable
                   key={action.id ?? action.label}
                   onPress={action.onPress}
-                  style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+                  disabled={action.disabled}
+                  style={({ pressed }) => [styles.row, pressed && styles.rowPressed, action.disabled && styles.rowDisabled]}
                   accessibilityRole="button"
+                  accessibilityState={{ disabled: !!action.disabled }}
                   accessibilityHint={action.subtitle}
                 >
                   {action.leading ??
@@ -82,7 +91,7 @@ export function BottomSheet({ visible, header, actions, onClose }: BottomSheetPr
                       {action.label}
                     </Text>
                     {!!action.subtitle && (
-                      <Text style={styles.rowSubtitle} numberOfLines={1}>
+                      <Text style={styles.rowSubtitle} numberOfLines={2}>
                         {action.subtitle}
                       </Text>
                     )}
@@ -90,8 +99,17 @@ export function BottomSheet({ visible, header, actions, onClose }: BottomSheetPr
                 </Pressable>
               );
             })}
+            {children}
           </ScrollView>
 
+          {confirm && (
+            <Button
+              title={confirm.title}
+              onPress={confirm.onPress}
+              disabled={confirm.disabled}
+              style={styles.confirm}
+            />
+          )}
           <Button title="Cancel" variant="secondary" onPress={onClose} style={styles.cancel} />
         </SafeAreaView>
       </View>
@@ -158,6 +176,9 @@ const makeStyles = (colors: Palette) =>
     rowPressed: {
       backgroundColor: colors.surfaceAlt,
     },
+    rowDisabled: {
+      opacity: 0.45,
+    },
     iconSquare: {
       width: 40,
       height: 40,
@@ -184,6 +205,9 @@ const makeStyles = (colors: Palette) =>
       ...typography.small,
       color: colors.textMuted,
       marginTop: 2,
+    },
+    confirm: {
+      marginTop: spacing.md,
     },
     // Filled pill (surfaceAlt) as in the design, rather than the outlined secondary look.
     cancel: {

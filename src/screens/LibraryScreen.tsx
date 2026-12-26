@@ -172,7 +172,8 @@ export function LibraryScreen({ navigation }: Props) {
     } catch (err) {
       setActionError(
         describeBackendError(err, {
-          409: "This deck couldn't be deleted right now, for example while a battle is using it. Try again later.",
+          // The backend refuses to delete a deck that a waiting or running battle is using.
+          409: 'This deck is being used in a battle. Try again when the battle ends.',
         })
       );
     } finally {

@@ -1,12 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { DifficultyBadge, IconButton } from '../../components';
 import { AnswerTile, AnswerTileState, AvatarStack, TimerRing } from '../../components/battle';
 import { useTheme } from '../../context/ThemeContext';
+import { useFeedback } from '../../feedback';
 import { useBattle } from '../../hooks/useBattle';
+import { useSecondsLeft } from '../../hooks/useNow';
 import { BattleStackParamList } from '../../navigation/types';
 import { Palette } from '../../theme/colors';
 import { radius, screenPadding, spacing } from '../../theme/spacing';
@@ -15,6 +17,9 @@ import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useConfirmLeave, usePhaseRoute } from './battleNavigation';
 
 type Props = NativeStackScreenProps<BattleStackParamList, 'BattleQuestion'>;
+
+/** Ticks play once a second over the last this-many seconds. */
+const TICK_FROM_SECONDS = 5;
 
 export function BattleQuestionScreen({ navigation, route }: Props) {
   const { battleId } = route.params;
@@ -30,6 +35,42 @@ export function BattleQuestionScreen({ navigation, route }: Props) {
   const confirmLeave = useConfirmLeave(leave);
 
   const { meta, currentQuestion: question, myAnswer, reveal, players, answeredPlayerIds, me } = battle;
+
+  // Sound + haptics: a bright tone when the question appears, ticks near the end, the result at reveal.
+  const { playGo, playTick, playCorrect, playWrong, hapticWrong, tap } = useFeedback();
+  const questionIndex = question?.index ?? null;
+  const isOpen = battle.phase === 'question' && question !== null && reveal === null;
+  const secondsLeft = useSecondsLeft(isOpen ? battle.phaseEndsAt : null);
+  const goPlayedFor = useRef<number | null>(null);
+  const revealPlayedFor = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (isOpen && questionIndex !== null && goPlayedFor.current !== questionIndex) {
+      goPlayedFor.current = questionIndex;
+      playGo();
+    }
+  }, [isOpen, questionIndex, playGo]);
+
+  useEffect(() => {
+    if (isOpen && secondsLeft > 0 && secondsLeft <= TICK_FROM_SECONDS) {
+      playTick();
+    }
+  }, [isOpen, secondsLeft, playTick]);
+
+  // Played here (the reveal always shows on this screen first), so Round results don't repeat it.
+  useEffect(() => {
+    if (!reveal || revealPlayedFor.current === reveal.questionIndex) {
+      return;
+    }
+    revealPlayedFor.current = reveal.questionIndex;
+    if (reveal.myResult === 'correct') {
+      playCorrect();
+    } else if (reveal.myResult === 'wrong') {
+      playWrong();
+    } else {
+      hapticWrong(); // Time's up: just the buzz.
+    }
+  }, [reveal, playCorrect, playWrong, hapticWrong]);
   if (!meta || !question) {
     return <SafeAreaView style={styles.container} edges={['top', 'bottom']} />;
   }
@@ -106,7 +147,10 @@ export function BattleQuestionScreen({ navigation, route }: Props) {
                     state={tileState(index)}
                     // Locked the moment it's tapped: no changing the answer.
                     disabled={locked || closed}
-                    onPress={() => battle.actions.answer(index)}
+                    onPress={() => {
+                      tap();
+                      battle.actions.answer(index);
+                    }}
                   />
                 );
               })}

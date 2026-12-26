@@ -1,4 +1,5 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,6 +8,7 @@ import { Button, DifficultyBadge, ErrorBanner, IconButton, ProgressBar } from '.
 import { useAuth } from '../context/AuthContext';
 import { useDecks } from '../context/DecksContext';
 import { useTheme } from '../context/ThemeContext';
+import { useFeedback } from '../feedback';
 import { LibraryStackParamList } from '../navigation/types';
 import { Palette } from '../theme/colors';
 import { radius, screenPadding, spacing } from '../theme/spacing';
@@ -33,12 +35,13 @@ export function QuizScreen({ route, navigation }: Props) {
   const { userId } = useAuth();
   const { decks, recordAttempt } = useDecks();
   const { colors } = useTheme();
+  const { playCorrect, playWrong } = useFeedback();
   const styles = useThemedStyles(makeStyles);
   const deckTitle = decks?.find((d) => d.id === deckId)?.title ?? 'Quiz';
 
   const [orderedQuestions, setOrderedQuestions] = useState<Question[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
-  // One entry per question id: selecting again overwrites, it never adds a second answer.
+  // One entry per question id. An answer is locked once given, so it is never replaced or duplicated.
   const [answers, setAnswers] = useState<AnswersByQuestionId>({});
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -47,6 +50,7 @@ export function QuizScreen({ route, navigation }: Props) {
   // Refs block a second tap synchronously, before React has re-rendered the disabled button.
   const transitionLockRef = useRef(false);
   const submitLockRef = useRef(false);
+  const answeredRef = useRef(new Set<string>());
 
   // Every attempt (including a Retake, which mounts a new Quiz screen) starts empty and reshuffled.
   useEffect(() => {
@@ -58,6 +62,7 @@ export function QuizScreen({ route, navigation }: Props) {
     setSubmitError(null);
     transitionLockRef.current = false;
     submitLockRef.current = false;
+    answeredRef.current = new Set();
   }, [questions]);
 
   // The move to the next question has rendered: allow Next again.
@@ -73,12 +78,26 @@ export function QuizScreen({ route, navigation }: Props) {
   const currentQuestion = orderedQuestions[currentIndex];
   const isLastQuestion = currentIndex === orderedQuestions.length - 1;
   const selectedOption = answers[currentQuestion.id] ?? null;
+  const isAnswered = selectedOption !== null;
+  const isAnsweredCorrectly = selectedOption === currentQuestion.correctAnswer;
+  // Same rule as summarizeQuiz: an answer counts when it equals the question's correct answer.
+  const correctCount = orderedQuestions.filter(
+    (q) => answers[q.id] != null && answers[q.id] === q.correctAnswer
+  ).length;
 
   const handleSelectOption = (option: string) => {
-    if (submitLockRef.current) {
+    // Locked once answered: the ref also blocks a second tap that lands before the re-render.
+    const questionId = currentQuestion.id;
+    if (submitLockRef.current || answeredRef.current.has(questionId)) {
       return;
     }
-    setAnswers((prev) => ({ ...prev, [currentQuestion.id]: option }));
+    answeredRef.current.add(questionId);
+    setAnswers((prev) => ({ ...prev, [questionId]: option }));
+    if (option === currentQuestion.correctAnswer) {
+      playCorrect();
+    } else {
+      playWrong();
+    }
   };
 
   const finishQuiz = async () => {
@@ -145,9 +164,14 @@ export function QuizScreen({ route, navigation }: Props) {
           <Text style={styles.deckTitle} numberOfLines={1}>
             {deckTitle}
           </Text>
-          <Text style={styles.counter}>
-            {currentIndex + 1} / {orderedQuestions.length}
-          </Text>
+          <View style={styles.counterGroup}>
+            <Text style={styles.score} accessibilityLabel={`${correctCount} correct so far`}>
+              {correctCount} correct
+            </Text>
+            <Text style={styles.counter}>
+              {currentIndex + 1} / {orderedQuestions.length}
+            </Text>
+          </View>
         </View>
         <ProgressBar progress={(currentIndex + 1) / orderedQuestions.length} />
       </View>
@@ -159,41 +183,80 @@ export function QuizScreen({ route, navigation }: Props) {
         <View style={styles.options} accessibilityRole="radiogroup">
           {currentQuestion.options.map((option, index) => {
             const isSelected = option === selectedOption;
+            const isCorrectOption = option === currentQuestion.correctAnswer;
+            // After answering: the right option is marked, a wrong pick is marked, the rest fade.
+            const state: 'idle' | 'correct' | 'wrong' | 'faded' = !isAnswered
+              ? 'idle'
+              : isCorrectOption
+                ? 'correct'
+                : isSelected
+                  ? 'wrong'
+                  : 'faded';
             return (
               <Pressable
                 key={option}
                 onPress={() => handleSelectOption(option)}
+                disabled={isAnswered}
                 style={({ pressed }) => [
                   styles.option,
-                  isSelected && styles.optionSelected,
-                  pressed && !isSelected && styles.optionPressed,
+                  state === 'correct' && styles.optionCorrect,
+                  state === 'wrong' && styles.optionWrong,
+                  state === 'faded' && styles.optionFaded,
+                  pressed && state === 'idle' && styles.optionPressed,
                 ]}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: isSelected }}
+                accessibilityState={{ selected: isSelected, disabled: isAnswered }}
+                accessibilityHint={
+                  state === 'correct' ? 'Correct answer' : state === 'wrong' ? 'Wrong answer' : undefined
+                }
               >
-                <View style={[styles.letter, isSelected && styles.letterSelected]}>
-                  <Text style={[styles.letterText, isSelected && styles.letterTextSelected]}>
+                <View
+                  style={[
+                    styles.letter,
+                    state === 'correct' && styles.letterCorrect,
+                    state === 'wrong' && styles.letterWrong,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.letterText,
+                      (state === 'correct' || state === 'wrong') && styles.letterTextMarked,
+                    ]}
+                  >
                     {OPTION_LETTERS[index] ?? String(index + 1)}
                   </Text>
                 </View>
                 <Text style={styles.optionText}>{option}</Text>
+                {state === 'correct' && <Ionicons name="checkmark-circle" size={24} color={colors.easy} />}
+                {state === 'wrong' && <Ionicons name="close-circle" size={24} color={colors.hard} />}
               </Pressable>
             );
           })}
         </View>
 
+        {isAnswered && (
+          <Text
+            style={[styles.verdict, isAnsweredCorrectly ? styles.verdictCorrect : styles.verdictWrong]}
+            accessibilityLiveRegion="polite"
+          >
+            {isAnsweredCorrectly ? 'Correct!' : `Correct answer: ${currentQuestion.correctAnswer}`}
+          </Text>
+        )}
+
         {!!submitError && <ErrorBanner message={submitError} onRetry={finishQuiz} />}
       </ScrollView>
 
-      <View style={styles.footer}>
-        <Button
-          title={isLastQuestion ? 'Finish' : 'Next question'}
-          trailingIcon={isLastQuestion ? undefined : 'arrow-forward'}
-          onPress={handleNext}
-          disabled={selectedOption === null || isTransitioning}
-          loading={isSubmitting}
-        />
-      </View>
+      {isAnswered && (
+        <View style={styles.footer}>
+          <Button
+            title={isLastQuestion ? 'See results' : 'Next question'}
+            trailingIcon={isLastQuestion ? undefined : 'arrow-forward'}
+            onPress={handleNext}
+            disabled={isTransitioning}
+            loading={isSubmitting}
+          />
+        </View>
+      )}
     </SafeAreaView>
   );
 }
@@ -218,6 +281,20 @@ const makeStyles = (colors: Palette) =>
       ...typography.cardTitle,
       flex: 1,
       color: colors.text,
+    },
+    counterGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    score: {
+      ...typography.caption,
+      color: colors.easy,
+      backgroundColor: colors.successBg,
+      borderRadius: radius.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 3,
+      overflow: 'hidden',
     },
     counter: {
       ...typography.cardTitle,
@@ -249,9 +326,16 @@ const makeStyles = (colors: Palette) =>
       paddingVertical: spacing.md,
       paddingHorizontal: spacing.lg,
     },
-    optionSelected: {
-      backgroundColor: colors.selectedBg,
-      borderColor: colors.selectedBorder,
+    optionCorrect: {
+      backgroundColor: colors.successBg,
+      borderColor: colors.easy,
+    },
+    optionWrong: {
+      backgroundColor: colors.errorBg,
+      borderColor: colors.hard,
+    },
+    optionFaded: {
+      opacity: 0.5,
     },
     optionPressed: {
       backgroundColor: colors.surfaceAlt,
@@ -264,16 +348,19 @@ const makeStyles = (colors: Palette) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    letterSelected: {
-      backgroundColor: colors.accent,
+    letterCorrect: {
+      backgroundColor: colors.easy,
+    },
+    letterWrong: {
+      backgroundColor: colors.hard,
     },
     letterText: {
       ...typography.cardTitle,
       fontSize: 15,
       color: colors.textSoft,
     },
-    letterTextSelected: {
-      color: colors.onAccent,
+    letterTextMarked: {
+      color: colors.surface,
     },
     optionText: {
       ...typography.body,
@@ -281,6 +368,15 @@ const makeStyles = (colors: Palette) =>
       lineHeight: 22,
       flex: 1,
       color: colors.text,
+    },
+    verdict: {
+      ...typography.cardTitle,
+    },
+    verdictCorrect: {
+      color: colors.easy,
+    },
+    verdictWrong: {
+      color: colors.hard,
     },
     footer: {
       paddingHorizontal: screenPadding.default,

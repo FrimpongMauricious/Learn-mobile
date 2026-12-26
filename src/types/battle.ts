@@ -13,6 +13,14 @@ export type BattlePhase = 'idle' | 'lobby' | 'countdown' | 'question' | 'round' 
 export interface BattleDeckRef {
   id: string;
   title: string;
+  /** Questions in the deck; caps the battle's question count. */
+  questionCount?: number;
+}
+
+/** What the host can change in the lobby. */
+export interface BattleSettings {
+  questionCount: number;
+  secondsPerQuestion: number;
 }
 
 export interface BattleMeta {
@@ -22,6 +30,8 @@ export interface BattleMeta {
   deck: BattleDeckRef;
   questionCount: number;
   secondsPerQuestion: number;
+  /** Questions available in the deck: the most questionCount can be. */
+  deckQuestionCount: number;
   maxPlayers: number;
   hostId: string;
 }
@@ -112,6 +122,8 @@ export interface BattleActions {
   rematch: () => void;
   /** Host only, in the lobby. */
   changeDeck: (deck: BattleDeckRef) => void;
+  /** Host only, in the lobby: number of questions (capped at the deck's count) and timer. */
+  updateSettings: (settings: BattleSettings) => void;
 }
 
 export interface UseBattleResult {

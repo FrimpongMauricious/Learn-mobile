@@ -1,11 +1,13 @@
 import Constants from 'expo-constants';
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Badge, Button, Card, SegmentedControl, SegmentOption, Toast } from '../components';
 import { DEFAULT_PLAN, PLAN_ORDER, PLANS, PlanId } from '../config/pricing';
 import { useAuth } from '../context/AuthContext';
 import { useDecks } from '../context/DecksContext';
+import { useFeedback } from '../feedback';
 import { ColorScheme, ThemePreference, useTheme } from '../context/ThemeContext';
 import { cardShadow, fixedColors, Palette } from '../theme/colors';
 import { radius, screenPadding, spacing } from '../theme/spacing';
@@ -26,6 +28,7 @@ export function ProfileScreen() {
   const { decks, attempts } = useDecks();
   const { colors, preference, setPreference } = useTheme();
   const styles = useThemedStyles(makeStyles);
+  const { settings: feedbackSettings, setSoundEnabled, setHapticsEnabled } = useFeedback();
 
   const [selectedPlan, setSelectedPlan] = useState<PlanId>(DEFAULT_PLAN);
   const [toast, setToast] = useState<string | null>(null);
@@ -83,6 +86,22 @@ export function ProfileScreen() {
 
         <Text style={styles.sectionLabel}>Appearance</Text>
         <SegmentedControl options={APPEARANCE_OPTIONS} value={preference} onChange={setPreference} />
+
+        <Card style={styles.settingsCard}>
+          <SettingRow
+            icon="volume-medium-outline"
+            label="Sound effects"
+            value={feedbackSettings.sound}
+            onChange={setSoundEnabled}
+          />
+          <View style={styles.settingsDivider} />
+          <SettingRow
+            icon="phone-portrait-outline"
+            label="Vibration"
+            value={feedbackSettings.haptics}
+            onChange={setHapticsEnabled}
+          />
+        </Card>
 
         <View style={styles.premiumCard}>
           <View style={styles.premiumHeader}>
@@ -146,6 +165,35 @@ export function ProfileScreen() {
       </ScrollView>
       <Toast message={toast} />
     </SafeAreaView>
+  );
+}
+
+interface SettingRowProps {
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  label: string;
+  value: boolean;
+  onChange: (value: boolean) => void;
+}
+
+/** A labelled on/off switch row. */
+function SettingRow({ icon, label, value, onChange }: SettingRowProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
+  return (
+    <View style={styles.settingRow}>
+      <View style={styles.settingIcon}>
+        <Ionicons name={icon} size={20} color={colors.textSoft} />
+      </View>
+      <Text style={styles.settingLabel}>{label}</Text>
+      <Switch
+        value={value}
+        onValueChange={onChange}
+        trackColor={{ false: colors.borderStrong, true: colors.accent }}
+        thumbColor={colors.surface}
+        ios_backgroundColor={colors.borderStrong}
+        accessibilityLabel={label}
+      />
+    </View>
   );
 }
 
@@ -215,6 +263,33 @@ const makeStyles = (colors: Palette, scheme: ColorScheme) =>
       ...typography.label,
       color: colors.textSoft,
       marginBottom: -spacing.sm,
+    },
+    settingsCard: {
+      paddingVertical: spacing.xs,
+      ...cardShadow(scheme),
+    },
+    settingRow: {
+      minHeight: 56,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    settingIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: radius.iconSquare,
+      backgroundColor: colors.surfaceAlt,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    settingLabel: {
+      ...typography.cardTitle,
+      flex: 1,
+      color: colors.text,
+    },
+    settingsDivider: {
+      height: 1,
+      backgroundColor: colors.border,
     },
     premiumCard: {
       backgroundColor: colors.premiumBg,
