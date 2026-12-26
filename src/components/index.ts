@@ -13,6 +13,7 @@ export * from './InfoBanner';
 export * from './LoadingOverlay';
 export * from './ProgressBar';
 export * from './QuestionCountPicker';
+export * from './QuizReview';
 export * from './ScoreRing';
 export * from './SegmentedControl';
 export * from './TextField';

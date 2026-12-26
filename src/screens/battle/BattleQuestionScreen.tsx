@@ -1,0 +1,222 @@
+import { Ionicons } from '@expo/vector-icons';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import React, { useCallback } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { DifficultyBadge, IconButton } from '../../components';
+import { AnswerTile, AnswerTileState, AvatarStack, TimerRing } from '../../components/battle';
+import { useTheme } from '../../context/ThemeContext';
+import { useBattle } from '../../hooks/useBattle';
+import { BattleStackParamList } from '../../navigation/types';
+import { Palette } from '../../theme/colors';
+import { radius, screenPadding, spacing } from '../../theme/spacing';
+import { fonts, typography } from '../../theme/typography';
+import { useThemedStyles } from '../../theme/useThemedStyles';
+import { useConfirmLeave, usePhaseRoute } from './battleNavigation';
+
+type Props = NativeStackScreenProps<BattleStackParamList, 'BattleQuestion'>;
+
+export function BattleQuestionScreen({ navigation, route }: Props) {
+  const { battleId } = route.params;
+  const battle = useBattle(battleId);
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
+
+  usePhaseRoute(navigation, 'BattleQuestion', battleId, battle.phase);
+  const leave = useCallback(() => {
+    battle.actions.leave();
+    navigation.popToTop();
+  }, [battle.actions, navigation]);
+  const confirmLeave = useConfirmLeave(leave);
+
+  const { meta, currentQuestion: question, myAnswer, reveal, players, answeredPlayerIds, me } = battle;
+  if (!meta || !question) {
+    return <SafeAreaView style={styles.container} edges={['top', 'bottom']} />;
+  }
+
+  const locked = myAnswer !== null;
+  const closed = reveal !== null;
+
+  const tileState = (index: number): AnswerTileState => {
+    if (closed) {
+      if (index === reveal.correctOptionIndex) {
+        return 'correct';
+      }
+      return index === myAnswer ? 'wrong' : 'faded';
+    }
+    if (!locked) {
+      return 'default';
+    }
+    return index === myAnswer ? 'selected' : 'faded';
+  };
+
+  const rows = [question.options.slice(0, 2), question.options.slice(2, 4)];
+
+  let status: React.ReactNode = null;
+  if (closed && myAnswer === null) {
+    status = (
+      <View style={[styles.statusCard, styles.statusTimeUp]}>
+        <Ionicons name="time-outline" size={20} color={colors.hard} />
+        <Text style={[styles.statusText, { color: colors.hard }]}>Time's up</Text>
+      </View>
+    );
+  } else if (locked && !closed) {
+    status = (
+      <View style={styles.statusCard}>
+        <Ionicons name="lock-closed" size={18} color={colors.accentText} />
+        <Text style={styles.statusText}>Answer locked in. Waiting for the others…</Text>
+      </View>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      <View style={styles.header}>
+        <View style={[styles.headerSide, styles.headerLeft]}>
+          <IconButton icon="close" variant="outlined" onPress={confirmLeave} accessibilityLabel="Leave battle" />
+          <View>
+            <Text style={styles.headerLabel}>Question</Text>
+            <Text style={styles.headerValue}>
+              {question.index + 1}
+              <Text style={styles.headerValueMuted}> / {meta.questionCount}</Text>
+            </Text>
+          </View>
+        </View>
+        <TimerRing secondsPerQuestion={meta.secondsPerQuestion} endsAt={closed ? null : battle.phaseEndsAt} />
+        <View style={[styles.headerSide, styles.headerRight]}>
+          <Text style={styles.headerLabel}>Score</Text>
+          <Text style={styles.headerValue}>{(me?.score ?? 0).toLocaleString()}</Text>
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.body}>
+        <DifficultyBadge difficulty={question.difficulty} />
+        <Text style={styles.question}>{question.text}</Text>
+
+        <View style={styles.grid}>
+          {rows.map((row, r) => (
+            <View key={r} style={styles.gridRow}>
+              {row.map((option, c) => {
+                const index = r * 2 + c;
+                return (
+                  <AnswerTile
+                    key={`${question.id}-${index}`}
+                    index={index}
+                    text={option}
+                    state={tileState(index)}
+                    // Locked the moment it's tapped: no changing the answer.
+                    disabled={locked || closed}
+                    onPress={() => battle.actions.answer(index)}
+                  />
+                );
+              })}
+            </View>
+          ))}
+        </View>
+
+        {status}
+      </ScrollView>
+
+      <View style={styles.footer}>
+        <AvatarStack players={players} doneIds={answeredPlayerIds} size={34} />
+        <Text style={styles.footerText}>
+          {answeredPlayerIds.length} of {players.length} answered
+        </Text>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.bg,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: screenPadding.default,
+      paddingTop: spacing.sm,
+    },
+    headerSide: {
+      flex: 1,
+    },
+    headerLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    headerRight: {
+      alignItems: 'flex-end',
+    },
+    headerLabel: {
+      ...typography.bodyRegular,
+      fontSize: 14,
+      lineHeight: 18,
+      color: colors.textMuted,
+    },
+    headerValue: {
+      fontFamily: fonts.displayBold,
+      fontSize: 22,
+      lineHeight: 28,
+      color: colors.text,
+    },
+    headerValueMuted: {
+      color: colors.textMuted,
+    },
+    body: {
+      paddingHorizontal: screenPadding.default,
+      paddingTop: spacing.xxl,
+      paddingBottom: spacing.xl,
+      gap: spacing.lg,
+    },
+    question: {
+      ...typography.question,
+      color: colors.text,
+    },
+    grid: {
+      gap: spacing.md,
+      marginTop: spacing.xs,
+    },
+    gridRow: {
+      flexDirection: 'row',
+      gap: spacing.md,
+    },
+    statusCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      padding: spacing.lg,
+      borderRadius: radius.option,
+      backgroundColor: colors.selectedBg,
+    },
+    statusTimeUp: {
+      backgroundColor: colors.errorBg,
+    },
+    statusText: {
+      ...typography.body,
+      flex: 1,
+      color: colors.text,
+    },
+    // A card pinned at the bottom: who has answered, and how many.
+    footer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.md,
+      marginHorizontal: screenPadding.default,
+      marginBottom: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    footerText: {
+      ...typography.cardTitle,
+      fontSize: 15,
+      color: colors.textSoft,
+    },
+  });

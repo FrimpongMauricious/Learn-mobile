@@ -1,6 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { DarkTheme, DefaultTheme, NavigationContainer, Theme } from '@react-navigation/native';
+import {
+  DarkTheme,
+  DefaultTheme,
+  getFocusedRouteNameFromRoute,
+  NavigationContainer,
+  Theme,
+} from '@react-navigation/native';
 import { createNativeStackNavigator, NativeStackNavigationOptions } from '@react-navigation/native-stack';
 import React, { useMemo } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,17 +22,42 @@ import { QuizScreen } from '../screens/QuizScreen';
 import { RegenerateQuestionsScreen } from '../screens/RegenerateQuestionsScreen';
 import { RegisterScreen } from '../screens/RegisterScreen';
 import { UploadScreen } from '../screens/UploadScreen';
+import {
+  BattleCountdownScreen,
+  BattleHomeScreen,
+  BattleLobbyScreen,
+  BattlePodiumScreen,
+  BattleQuestionScreen,
+  BattleReviewScreen,
+  BattleRoundScreen,
+} from '../screens/battle';
 import { fonts } from '../theme/typography';
-import { AppTabParamList, AuthStackParamList, LibraryStackParamList } from './types';
+import {
+  AppTabParamList,
+  AuthStackParamList,
+  BATTLE_GAME_ROUTES,
+  BattleStackParamList,
+  LibraryStackParamList,
+} from './types';
 
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const LibraryStack = createNativeStackNavigator<LibraryStackParamList>();
+const BattleStack = createNativeStackNavigator<BattleStackParamList>();
 const Tab = createBottomTabNavigator<AppTabParamList>();
 
 type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
+function isBattleGameRoute(route: Parameters<typeof getFocusedRouteNameFromRoute>[0]): boolean {
+  if (route.name !== 'Battle') {
+    return false;
+  }
+  const focused = getFocusedRouteNameFromRoute(route);
+  return focused !== undefined && BATTLE_GAME_ROUTES.has(focused);
+}
+
 const TAB_ICONS: Record<keyof AppTabParamList, { active: IoniconName; inactive: IoniconName }> = {
   LibraryTab: { active: 'book', inactive: 'book-outline' },
+  Battle: { active: 'flash', inactive: 'flash-outline' },
   Upload: { active: 'cloud-upload', inactive: 'cloud-upload-outline' },
   Profile: { active: 'person', inactive: 'person-outline' },
 };
@@ -77,6 +108,26 @@ function LibraryNavigator() {
   );
 }
 
+function BattleNavigator() {
+  const { colors } = useTheme();
+  return (
+    <BattleStack.Navigator
+      screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}
+    >
+      <BattleStack.Screen name="BattleHome" component={BattleHomeScreen} />
+      <BattleStack.Screen name="BattleLobby" component={BattleLobbyScreen} />
+      {/* Game phases swap with replace; no swipe-back so a stray gesture can't leave the game. */}
+      <BattleStack.Group screenOptions={{ gestureEnabled: false, animation: 'fade' }}>
+        <BattleStack.Screen name="BattleCountdown" component={BattleCountdownScreen} />
+        <BattleStack.Screen name="BattleQuestion" component={BattleQuestionScreen} />
+        <BattleStack.Screen name="BattleRound" component={BattleRoundScreen} />
+        <BattleStack.Screen name="BattlePodium" component={BattlePodiumScreen} />
+      </BattleStack.Group>
+      <BattleStack.Screen name="BattleReview" component={BattleReviewScreen} />
+    </BattleStack.Navigator>
+  );
+}
+
 function AppTabNavigator() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -86,7 +137,8 @@ function AppTabNavigator() {
       screenOptions={({ route }) => ({
         headerShown: false,
         sceneStyle: { backgroundColor: colors.bg },
-        tabBarStyle: {
+        // The battle game screens are full-screen: hide the tab bar there.
+        tabBarStyle: isBattleGameRoute(route) ? { display: 'none' } : {
           backgroundColor: colors.tabBg,
           borderTopColor: colors.tabBorder,
           borderTopWidth: 1,
@@ -105,6 +157,7 @@ function AppTabNavigator() {
       })}
     >
       <Tab.Screen name="LibraryTab" component={LibraryNavigator} options={{ title: 'Library' }} />
+      <Tab.Screen name="Battle" component={BattleNavigator} />
       <Tab.Screen name="Upload" component={UploadScreen} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>

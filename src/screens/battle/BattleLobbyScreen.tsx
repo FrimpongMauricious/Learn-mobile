@@ -1,0 +1,277 @@
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Button, Card, DeckTile, IconButton, Toast } from '../../components';
+import { CodeDisplay, EmptyPlayerTile, PlayerTile } from '../../components/battle';
+import { useDecks } from '../../context/DecksContext';
+import { useTheme } from '../../context/ThemeContext';
+import { useBattle } from '../../hooks/useBattle';
+import { BattleStackParamList } from '../../navigation/types';
+import { ColorScheme } from '../../context/ThemeContext';
+import { cardShadow, Palette } from '../../theme/colors';
+import { MIN_TOUCH, screenPadding, spacing } from '../../theme/spacing';
+import { fonts, typography } from '../../theme/typography';
+import { useThemedStyles } from '../../theme/useThemedStyles';
+import { BattleDeckRef, BattlePlayer } from '../../types';
+import { usePhaseRoute } from './battleNavigation';
+import { DeckPickerSheet } from './DeckPickerSheet';
+
+type Props = NativeStackScreenProps<BattleStackParamList, 'BattleLobby'>;
+
+const TOAST_DURATION_MS = 2000;
+
+export function BattleLobbyScreen({ navigation, route }: Props) {
+  const { battleId } = route.params;
+  const battle = useBattle(battleId);
+  const { meta, players, isHost, actions } = battle;
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
+  const { decks } = useDecks();
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  usePhaseRoute(navigation, 'BattleLobby', battleId, battle.phase);
+
+  // Leaving the lobby any way except moving on to the game (a replace) leaves the battle.
+  useEffect(
+    () =>
+      navigation.addListener('beforeRemove', (e) => {
+        if (e.data.action.type !== 'REPLACE') {
+          actions.leave();
+        }
+      }),
+    [navigation, actions]
+  );
+
+  useEffect(
+    () => () => {
+      if (toastTimer.current) {
+        clearTimeout(toastTimer.current);
+      }
+    },
+    []
+  );
+
+  const showToast = (message: string) => {
+    if (toastTimer.current) {
+      clearTimeout(toastTimer.current);
+    }
+    setToast(message);
+    toastTimer.current = setTimeout(() => setToast(null), TOAST_DURATION_MS);
+  };
+
+  const handleChangeDeck = (deck: BattleDeckRef) => {
+    setPickerOpen(false);
+    actions.changeDeck(deck);
+  };
+
+  if (!meta) {
+    // The battle ended or was left (e.g. after a remount); go back to Battle home.
+    return (
+      <SafeAreaView style={[styles.container, styles.centered]} edges={['top']}>
+        <Text style={styles.waitingText}>This battle has ended.</Text>
+        <Button title="Back to Battle" variant="secondary" onPress={() => navigation.popToTop()} />
+      </SafeAreaView>
+    );
+  }
+
+  const slots: (BattlePlayer | null)[] = Array.from({ length: meta.maxPlayers }, (_, i) => players[i] ?? null);
+  const rows: (BattlePlayer | null)[][] = [];
+  for (let i = 0; i < slots.length; i += 2) {
+    rows.push(slots.slice(i, i + 2));
+  }
+  const canStart = players.length >= 2;
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <View style={styles.header}>
+        <IconButton
+          icon="chevron-back"
+          variant="outlined"
+          onPress={() => navigation.goBack()}
+          accessibilityLabel="Leave lobby"
+        />
+        <Text style={styles.headerTitle}>Battle lobby</Text>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.content}>
+        <Card style={styles.deckCard}>
+          <DeckTile deckId={meta.deck.id} title={meta.deck.title} size={44} />
+          <View style={styles.flexText}>
+            <Text style={styles.deckTitle} numberOfLines={1}>
+              {meta.deck.title}
+            </Text>
+            <Text style={styles.deckMeta} numberOfLines={1}>
+              {meta.questionCount} questions · {meta.secondsPerQuestion}s each
+            </Text>
+          </View>
+          {isHost && (
+            <Pressable
+              onPress={() => setPickerOpen(true)}
+              disabled={(decks?.length ?? 0) === 0}
+              style={styles.changeButton}
+              accessibilityRole="button"
+              accessibilityLabel="Change deck"
+            >
+              <Text style={styles.changeText}>Change</Text>
+            </Pressable>
+          )}
+        </Card>
+
+        <CodeDisplay code={meta.code} deckTitle={meta.deck.title} onCopied={() => showToast('Code copied')} />
+
+        <View style={styles.playersHeader}>
+          <Text style={styles.sectionTitle}>Players</Text>
+          <Text style={styles.joinedText}>
+            {players.length} of {meta.maxPlayers} joined
+          </Text>
+        </View>
+
+        <View style={styles.grid}>
+          {rows.map((row, r) => (
+            <View key={r} style={styles.gridRow}>
+              {row.map((player, c) =>
+                player ? <PlayerTile key={player.id} player={player} /> : <EmptyPlayerTile key={`empty-${r}-${c}`} />
+              )}
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+
+      <View style={styles.footer}>
+        {isHost ? (
+          <>
+            <Button title="Start battle" icon="flash-outline" onPress={actions.start} disabled={!canStart} />
+            {!canStart && <Text style={styles.hint}>Waiting for at least 1 more player</Text>}
+          </>
+        ) : (
+          <View style={styles.waitingRow}>
+            <ActivityIndicator color={colors.progress} />
+            <Text style={styles.waitingText}>Waiting for the host to start…</Text>
+          </View>
+        )}
+      </View>
+
+      <DeckPickerSheet
+        visible={pickerOpen}
+        decks={decks ?? []}
+        onPick={handleChangeDeck}
+        onClose={() => setPickerOpen(false)}
+      />
+      <Toast message={toast} />
+    </SafeAreaView>
+  );
+}
+
+const makeStyles = (colors: Palette, scheme: ColorScheme) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.bg,
+    },
+    centered: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.lg,
+      paddingHorizontal: screenPadding.default,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      paddingHorizontal: screenPadding.default,
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.md,
+    },
+    headerTitle: {
+      fontFamily: fonts.displayBold,
+      fontSize: 26,
+      lineHeight: 32,
+      color: colors.text,
+    },
+    content: {
+      paddingHorizontal: screenPadding.default,
+      paddingBottom: spacing.xxl,
+      gap: spacing.lg,
+    },
+    deckCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      paddingVertical: spacing.md + 2,
+      paddingRight: spacing.sm,
+      ...cardShadow(scheme),
+    },
+    flexText: {
+      flex: 1,
+    },
+    deckTitle: {
+      ...typography.cardTitle,
+      color: colors.text,
+    },
+    deckMeta: {
+      ...typography.bodyRegular,
+      fontSize: 14,
+      color: colors.textMuted,
+      marginTop: 2,
+    },
+    changeButton: {
+      minHeight: MIN_TOUCH,
+      minWidth: MIN_TOUCH,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.sm,
+    },
+    changeText: {
+      ...typography.cardTitle,
+      fontSize: 15,
+      color: colors.accentText,
+    },
+    playersHeader: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      marginTop: spacing.xs,
+    },
+    sectionTitle: {
+      ...typography.cardTitle,
+      fontSize: 17,
+      color: colors.text,
+    },
+    joinedText: {
+      ...typography.bodyRegular,
+      fontSize: 14,
+      color: colors.textMuted,
+    },
+    grid: {
+      gap: spacing.sm,
+    },
+    gridRow: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+    },
+    footer: {
+      paddingHorizontal: screenPadding.default,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.lg,
+      backgroundColor: colors.bg,
+      gap: spacing.sm,
+    },
+    hint: {
+      ...typography.small,
+      color: colors.textMuted,
+      textAlign: 'center',
+    },
+    waitingRow: {
+      minHeight: 56,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.md,
+    },
+    waitingText: {
+      ...typography.body,
+      color: colors.textMuted,
+    },
+  });

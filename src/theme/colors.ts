@@ -39,6 +39,11 @@ export interface Palette {
   scrim: string;
   handle: string;
   placeholder: string;
+  /** Battle podium blocks for 2nd and 3rd place (1st uses accent). */
+  podiumSilver: string;
+  podiumBronze: string;
+  /** Battle question timer ring (amber; the last 5 seconds use hard). */
+  timer: string;
 }
 
 export const lightColors: Palette = {
@@ -79,6 +84,9 @@ export const lightColors: Palette = {
   scrim: 'rgba(21,22,31,0.42)',
   handle: '#D3D3CA',
   placeholder: '#7E8197',
+  podiumSilver: '#E6E6EE',
+  podiumBronze: '#F5E3CF',
+  timer: '#E0990A',
 };
 
 export const darkColors: Palette = {
@@ -119,6 +127,9 @@ export const darkColors: Palette = {
   scrim: 'rgba(6,7,14,0.72)',
   handle: '#3A3D58',
   placeholder: '#7E8197',
+  podiumSilver: '#2C2F48',
+  podiumBronze: '#3A2F22',
+  timer: '#FFC560',
 };
 
 /** Colours that are the same in both modes. */
@@ -130,7 +141,21 @@ export const fixedColors = {
   /** Deck tile tints; text on them is always tintInk. */
   deckTints: ['#9C8CFF', '#5EE0B5', '#FFC560', '#FF9C8F', '#7FD3FF'] as readonly string[],
   tintInk: '#15161F',
+  /** Battle "Host a battle" card and the lobby code card: always dark, in both modes. */
+  darkCard: '#15161F',
+  darkCardText: '#F4F4F8',
+  darkCardTextMuted: '#C9CBDD',
+  darkCardTile: '#22253A',
+  darkCardBorder: '#3A3D58',
+  /** Soft decorative circles on the dark card (lime and violet, low opacity). */
+  darkCardCircleLime: 'rgba(200,241,105,0.18)',
+  darkCardCircleViolet: 'rgba(156,140,255,0.28)',
+  /** Battle answer letter squares: A violet, B teal, C amber, D coral (text is tintInk). */
+  answerTints: ['#9C8CFF', '#5EE0B5', '#FFC560', '#FF9C8F'] as readonly string[],
+  /** The winner's crown on the battle podium (amber, both modes). */
+  crown: '#FFC560',
 } as const;
+
 
 /** A deck's tile colour, chosen deterministically from a hash of its id. */
 export function deckTint(deckId: string): string {

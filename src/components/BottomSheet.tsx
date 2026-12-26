@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
 import { Palette } from '../theme/colors';
@@ -10,9 +10,13 @@ import { useThemedStyles } from '../theme/useThemedStyles';
 import { Button } from './Button';
 
 export interface BottomSheetAction {
+  /** Unique key for the row; defaults to the label. */
+  id?: string;
   label: string;
   onPress: () => void;
   icon?: React.ComponentProps<typeof Ionicons>['name'];
+  /** Custom content in place of the icon square (e.g. a deck tile). */
+  leading?: React.ReactNode;
   /** Secondary line under the label. */
   subtitle?: string;
   /** Tints the action in the palette's error colours (e.g. Delete). */
@@ -49,7 +53,7 @@ export function BottomSheet({ visible, header, actions, onClose }: BottomSheetPr
           <View style={styles.handle} />
           {header ? <View style={styles.header}>{header}</View> : null}
 
-          <View style={styles.actions}>
+          <ScrollView style={styles.actionsScroll} contentContainerStyle={styles.actions} bounces={false}>
             {actions.map((action) => {
               const iconColor = action.destructive
                 ? colors.errorText
@@ -58,17 +62,18 @@ export function BottomSheet({ visible, header, actions, onClose }: BottomSheetPr
                   : colors.textSoft;
               return (
                 <Pressable
-                  key={action.label}
+                  key={action.id ?? action.label}
                   onPress={action.onPress}
                   style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
                   accessibilityRole="button"
                   accessibilityHint={action.subtitle}
                 >
-                  {!!action.icon && (
+                  {action.leading ??
+                    (!!action.icon && (
                     <View style={[styles.iconSquare, action.destructive && styles.iconSquareDestructive]}>
                       <Ionicons name={action.icon} size={20} color={iconColor} />
                     </View>
-                  )}
+                  ))}
                   <View style={styles.rowText}>
                     <Text
                       style={[styles.rowLabel, action.destructive && styles.rowLabelDestructive]}
@@ -85,7 +90,7 @@ export function BottomSheet({ visible, header, actions, onClose }: BottomSheetPr
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
 
           <Button title="Cancel" variant="secondary" onPress={onClose} style={styles.cancel} />
         </SafeAreaView>
@@ -128,10 +133,15 @@ const makeStyles = (colors: Palette) =>
       marginBottom: spacing.lg,
     },
     header: {
+      paddingHorizontal: spacing.xs,
       paddingBottom: spacing.lg,
       marginBottom: spacing.sm,
       borderBottomWidth: 1,
       borderBottomColor: colors.border,
+    },
+    actionsScroll: {
+      maxHeight: 440,
+      flexGrow: 0,
     },
     actions: {
       paddingVertical: spacing.sm,
@@ -175,7 +185,10 @@ const makeStyles = (colors: Palette) =>
       color: colors.textMuted,
       marginTop: 2,
     },
+    // Filled pill (surfaceAlt) as in the design, rather than the outlined secondary look.
     cancel: {
       marginTop: spacing.md,
+      backgroundColor: colors.surfaceAlt,
+      borderColor: colors.border,
     },
   });

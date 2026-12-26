@@ -18,8 +18,28 @@ export type LibraryStackParamList = {
   };
 };
 
+/** Every battle screen after Home takes the id of the battle it shows. */
+export type BattleStackParamList = {
+  BattleHome: undefined;
+  BattleLobby: { battleId: string };
+  BattleCountdown: { battleId: string };
+  BattleQuestion: { battleId: string };
+  BattleRound: { battleId: string };
+  BattlePodium: { battleId: string };
+  BattleReview: { battleId: string };
+};
+
+/** Full-screen game screens: no tab bar, no swipe-back, Android back asks to confirm. */
+export const BATTLE_GAME_ROUTES: ReadonlySet<string> = new Set([
+  'BattleCountdown',
+  'BattleQuestion',
+  'BattleRound',
+  'BattlePodium',
+]);
+
 export type AppTabParamList = {
   LibraryTab: NavigatorScreenParams<LibraryStackParamList>;
+  Battle: NavigatorScreenParams<BattleStackParamList>;
   Upload: undefined;
   Profile: undefined;
 };
