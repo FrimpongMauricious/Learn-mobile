@@ -6,18 +6,32 @@ import {
 } from '@expo-google-fonts/inter';
 import { SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
 import { useFonts } from 'expo-font';
-import React, { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import * as SplashScreen from 'expo-splash-screen';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { AuthProvider } from './src/context/AuthContext';
+import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { DecksProvider } from './src/context/DecksContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import { initFeedback } from './src/feedback';
 import { AppNavigator } from './src/navigation/AppNavigator';
 
-/** Holds a plain themed view until the fonts and the saved theme preference are loaded. */
-function AppShell() {
-  const { colors, isReady } = useTheme();
+// Keep the native splash up until the first screen can be drawn (see AppShell).
+SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+/** Never hold the splash longer than this, even if something is still loading. */
+const SPLASH_MAX_MS = 3000;
+/** The first screen fades in over the splash's background. */
+const FADE_IN_MS = 200;
+
+/**
+ * Renders nothing (the splash is still showing) until the fonts, the saved theme preference, the
+ * auth session and the sounds are ready, or SPLASH_MAX_MS has passed; then hides the splash and
+ * fades the first screen in.
+ */
+function AppShell({ soundsReady }: { soundsReady: boolean }) {
+  const { colors, isReady: themeReady } = useTheme();
+  const { isLoading: authLoading } = useAuth();
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
@@ -27,43 +41,62 @@ function AppShell() {
     SpaceGrotesk_700Bold,
   });
 
+  const [timedOut, setTimedOut] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setTimedOut(true), SPLASH_MAX_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
   // If fonts fail to load, carry on with the system font rather than blocking the app.
-  if ((!fontsLoaded && !fontError) || !isReady) {
-    return (
-      <View style={[styles.loading, { backgroundColor: colors.bg }]}>
-        <ActivityIndicator color={colors.progress} />
-      </View>
-    );
+  const fontsReady = fontsLoaded || !!fontError;
+  const ready = (fontsReady && themeReady && !authLoading && soundsReady) || timedOut;
+
+  const opacity = useRef(new Animated.Value(0)).current;
+  const shown = useRef(false);
+  const handleLayout = useCallback(() => {
+    if (shown.current) {
+      return;
+    }
+    shown.current = true;
+    SplashScreen.hideAsync().catch(() => undefined);
+    Animated.timing(opacity, { toValue: 1, duration: FADE_IN_MS, useNativeDriver: true }).start();
+  }, [opacity]);
+
+  if (!ready) {
+    return null;
   }
 
   return (
-    <AuthProvider>
-      <DecksProvider>
+    <View style={[styles.root, { backgroundColor: colors.bg }]} onLayout={handleLayout}>
+      <Animated.View style={[styles.root, { opacity }]}>
         <AppNavigator />
-      </DecksProvider>
-    </AuthProvider>
+      </Animated.View>
+    </View>
   );
 }
 
 export default function App() {
   // Preload sound effects and read the Sound / Vibration switches once.
+  const [soundsReady, setSoundsReady] = useState(false);
   useEffect(() => {
-    initFeedback();
+    initFeedback().finally(() => setSoundsReady(true));
   }, []);
 
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <AppShell />
+        <AuthProvider>
+          <DecksProvider>
+            <AppShell soundsReady={soundsReady} />
+          </DecksProvider>
+        </AuthProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  loading: {
+  root: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

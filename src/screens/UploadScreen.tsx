@@ -308,7 +308,7 @@ export function UploadScreen({ navigation }: Props) {
         const payload: QuestionBulkCreatePayload = {
           questions: generated.questions.map(toQuestionCreatePayload),
         };
-        questionsRef.current = await bulkCreateQuestions(deck.id, payload);
+        questionsRef.current = await bulkCreateQuestions(deck.id, userId as string, payload);
       }
 
       const generated = generatedRef.current as GenerateQuestionsResponse;

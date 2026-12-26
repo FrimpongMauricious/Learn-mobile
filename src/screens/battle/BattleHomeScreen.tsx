@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, ErrorBanner, InfoBanner } from '../../components';
@@ -15,23 +15,35 @@ import { cardShadow, fixedColors, Palette } from '../../theme/colors';
 import { MIN_TOUCH, radius, screenPadding, spacing } from '../../theme/spacing';
 import { fonts, typography } from '../../theme/typography';
 import { useThemedStyles } from '../../theme/useThemedStyles';
-import { BattleDeckRef, BattlePhase, BattleProfile } from '../../types';
+import { BattleDeckRef, BattlePhase, BattleProfile, BattleSettings } from '../../types';
 import {
   BATTLE_CONNECT_ERROR,
   BATTLE_UNAVAILABLE_MESSAGE,
   describeBattleError,
 } from '../../services/battleErrors';
-import { DEFAULT_BATTLE_SETTINGS } from '../../utils/battleSettings';
+import {
+  clampBattleSettings,
+  DEFAULT_BATTLE_SETTINGS,
+  MAX_BATTLE_QUESTIONS,
+  MAX_BATTLE_SECONDS,
+  MIN_BATTLE_QUESTIONS,
+  MIN_BATTLE_SECONDS,
+} from '../../utils/battleSettings';
+import { loadLastBattleSettings, saveLastBattleSettings } from '../../services/battlePrefs';
+import { BattleSettingsSheet } from './BattleSettingsSheet';
 import { DeckPickerSheet } from './DeckPickerSheet';
 
 type Props = NativeStackScreenProps<BattleStackParamList, 'BattleHome'>;
 
 // The defaults a new battle starts with; the host can change them in the lobby.
 const HOW_IT_WORKS = [
-  { value: String(DEFAULT_BATTLE_SETTINGS.questionCount), label: 'questions' },
-  { value: `${DEFAULT_BATTLE_SETTINGS.secondsPerQuestion}s`, label: 'per question' },
-  { value: '1000', label: 'max points' },
+  { value: `${MIN_BATTLE_QUESTIONS}–${MAX_BATTLE_QUESTIONS}`, label: 'questions · host chooses' },
+  { value: `${MIN_BATTLE_SECONDS}–${MAX_BATTLE_SECONDS}s`, label: 'per question · host chooses' },
+  { value: '1000', label: 'max points per question' },
 ];
+
+/** Lets one sheet's Modal finish closing before the next opens (iOS drops a Modal presented mid-dismiss). */
+const SHEET_SWAP_MS = Platform.OS === 'ios' ? 350 : 0;
 
 type GameRoute = 'BattleLobby' | 'BattleCountdown' | 'BattleQuestion' | 'BattleRound' | 'BattlePodium';
 
@@ -50,6 +62,24 @@ export function BattleHomeScreen({ navigation, route }: Props) {
   const { userId, user } = useAuth();
   const profile: BattleProfile = { userId: userId ?? '', username: user?.username ?? 'You' };
   const [pickerOpen, setPickerOpen] = useState(false);
+  // The "Battle setup" step: the deck picked in the sheet and the settings it opens with.
+  const [setupDeck, setSetupDeck] = useState<BattleDeckRef | null>(null);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupSettings, setSetupSettings] = useState<BattleSettings>(DEFAULT_BATTLE_SETTINGS);
+  const swapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (swapTimer.current) {
+        clearTimeout(swapTimer.current);
+      }
+    };
+  }, []);
+  const afterSheetCloses = (next: () => void) => {
+    if (swapTimer.current) {
+      clearTimeout(swapTimer.current);
+    }
+    swapTimer.current = setTimeout(next, SHEET_SWAP_MS);
+  };
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   // Banner above the cards: unavailable / couldn't connect (with Retry) / create errors.
@@ -122,9 +152,28 @@ export function BattleHomeScreen({ navigation, route }: Props) {
     }, [userId])
   );
 
-  const handlePick = (deck: BattleDeckRef) => {
+  // Picking a deck opens "Battle setup" with the host's last choices (clamped to this deck).
+  const handlePick = async (deck: BattleDeckRef) => {
     setPickerOpen(false);
-    run('create', () => battleService.createBattle(deck, profile), openLobby);
+    const last = await loadLastBattleSettings();
+    setSetupDeck(deck);
+    setSetupSettings(clampBattleSettings(last, deck.questionCount ?? DEFAULT_BATTLE_SETTINGS.questionCount));
+    afterSheetCloses(() => setSetupOpen(true));
+  };
+
+  const handleSetupBack = () => {
+    setSetupOpen(false);
+    afterSheetCloses(() => setPickerOpen(true));
+  };
+
+  const handleCreate = (settings: BattleSettings) => {
+    const deck = setupDeck;
+    setSetupOpen(false);
+    if (!deck) {
+      return;
+    }
+    saveLastBattleSettings(settings);
+    run('create', () => battleService.createBattle(deck, profile, settings), openLobby);
   };
 
   const handleJoin = () => {
@@ -220,7 +269,7 @@ export function BattleHomeScreen({ navigation, route }: Props) {
             {HOW_IT_WORKS.map((item) => (
               <Card key={item.label} style={styles.statCard}>
                 <Text style={styles.statValue}>{item.value}</Text>
-                <Text style={styles.statLabel} numberOfLines={1}>
+                <Text style={styles.statLabel} numberOfLines={2}>
                   {item.label}
                 </Text>
               </Card>
@@ -235,6 +284,18 @@ export function BattleHomeScreen({ navigation, route }: Props) {
         onPick={handlePick}
         onClose={() => setPickerOpen(false)}
       />
+      {setupDeck ? (
+        <BattleSettingsSheet
+          mode="setup"
+          visible={setupOpen}
+          settings={setupSettings}
+          deckTitle={setupDeck.title}
+          deckQuestionCount={setupDeck.questionCount ?? DEFAULT_BATTLE_SETTINGS.questionCount}
+          onSave={handleCreate}
+          onBack={handleSetupBack}
+          onClose={() => setSetupOpen(false)}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -368,6 +429,7 @@ const makeStyles = (colors: Palette, scheme: ColorScheme) =>
     },
     statsRow: {
       flexDirection: 'row',
+      alignItems: 'stretch',
       gap: spacing.sm,
     },
     statCard: {

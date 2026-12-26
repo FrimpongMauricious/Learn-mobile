@@ -220,6 +220,7 @@ export function AppNavigator() {
     };
   }, [colors, scheme]);
 
+  // Normally the splash covers the session restore; this only shows if it outlasts the splash's 3 s cap.
   if (isLoading) {
     return <LoadingOverlay />;
   }

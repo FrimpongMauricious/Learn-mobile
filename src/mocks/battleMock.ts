@@ -37,10 +37,11 @@ export const MOCK_BATTLE_CODE = 'K7QX9';
 export const MOCK_DECK: BattleDeckRef = { id: 'mock-deck-cpu', title: 'CPU Scheduling' };
 export const MOCK_MAX_PLAYERS = 6;
 
-const COUNTDOWN_MS = 3000;
+/** Same timings as the backend: a 5 s countdown and a 3 s reveal (1.2 s on Question, then Round). */
+const COUNTDOWN_MS = 5000;
 /** How long the answer reveal stays on the question screen before the round results. */
-const REVEAL_MS = 1500;
-const ROUND_RESULTS_MS = 4000;
+const REVEAL_MS = 1200;
+const ROUND_RESULTS_MS = 3000 - REVEAL_MS;
 /** Bots answer correctly this often. */
 const BOT_ACCURACY = 0.7;
 
@@ -368,6 +369,7 @@ function finish() {
           score: s.scores[playerId] ?? 0,
           pointsThisRound: fromRound?.pointsThisRound ?? 0,
           result: fromRound?.result ?? 'missed',
+          correct: s.questions.filter((_, qi) => s.answers[qi]?.[playerId]?.correct).length,
         };
       }),
       review: { questions: s.questions, answers: reviewAnswers },

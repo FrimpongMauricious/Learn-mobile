@@ -11,7 +11,8 @@ export interface BattleInfoResponse {
   joinCode: string;
   status: BattleStatusWire;
   hostId: string;
-  deckId: string;
+  /** Sent to the host only; non-hosts get no deckId (use deckTitle). */
+  deckId?: string | null;
   deckTitle: string;
   questionCount: number;
   secondsPerQuestion: number;

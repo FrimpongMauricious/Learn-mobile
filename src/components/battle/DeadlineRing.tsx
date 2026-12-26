@@ -156,7 +156,7 @@ interface CountdownRingProps {
   endsAt: number | null;
 }
 
-/** The large 3-2-1 ring before the first question. */
+/** The large 5-4-3-2-1 ring before the first question. */
 export function CountdownRing({ totalSeconds, endsAt }: CountdownRingProps) {
   const { colors, scheme } = useTheme();
   return (

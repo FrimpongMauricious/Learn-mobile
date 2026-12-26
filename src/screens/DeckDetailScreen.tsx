@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getDeckQuestions } from '../api/backendApi';
 import { Button, Card, DeckTile, DifficultyBadge, ErrorBanner, LoadingOverlay } from '../components';
+import { useAuth } from '../context/AuthContext';
 import { useDecks } from '../context/DecksContext';
 import { ColorScheme } from '../context/ThemeContext';
 import { LibraryStackParamList } from '../navigation/types';
@@ -27,13 +28,18 @@ export function DeckDetailScreen({ route, navigation }: Props) {
   const { deck } = route.params;
   const [state, setState] = useState<ScreenState>({ status: 'loading' });
   const { bestScores } = useDecks();
+  const { userId } = useAuth();
   const styles = useThemedStyles(makeStyles);
   const best = bestScores[deck.id];
 
   const load = useCallback(async () => {
+    if (userId === null) {
+      setState({ status: 'error', message: 'Log in again to load this deck.' });
+      return;
+    }
     setState({ status: 'loading' });
     try {
-      const questions = await getDeckQuestions(deck.id);
+      const questions = await getDeckQuestions(deck.id, userId);
       setState({ status: 'ready', questions });
     } catch (err) {
       setState({
@@ -41,7 +47,7 @@ export function DeckDetailScreen({ route, navigation }: Props) {
         message: err instanceof Error ? err.message : 'Could not load this deck.',
       });
     }
-  }, [deck.id]);
+  }, [deck.id, userId]);
 
   useEffect(() => {
     load();
@@ -53,7 +59,7 @@ export function DeckDetailScreen({ route, navigation }: Props) {
     <SafeAreaView style={styles.container} edges={['bottom']}>
       <ScrollView contentContainerStyle={styles.content}>
         <Card style={styles.headerCard}>
-          <DeckTile deckId={deck.id} title={deck.title} size={64} />
+          <DeckTile title={deck.title} size={64} />
           <View style={styles.flexText}>
             <Text style={styles.title} numberOfLines={1}>
               {deck.title}

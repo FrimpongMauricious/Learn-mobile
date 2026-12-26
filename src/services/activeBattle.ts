@@ -11,7 +11,7 @@ export interface SavedBattle {
   battleId: string;
   /** Who joined it: a different user logging in on this phone must not resume it. */
   userId: string;
-  /** RTDB meta has no deck id; kept for the deck tile colour and for Rematch. */
+  /** Host only (the backend sends deckId to the host alone): tile colour and Rematch. Null otherwise. */
   deckId: string | null;
 }
 

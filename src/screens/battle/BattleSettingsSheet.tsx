@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { BottomSheet, Chip, IconButton } from '../../components';
+import { BottomSheet, Chip, DeckTile, IconButton } from '../../components';
 import { Palette } from '../../theme/colors';
 import { radius, spacing } from '../../theme/spacing';
 import { fonts, typography } from '../../theme/typography';
@@ -23,10 +23,29 @@ interface BattleSettingsSheetProps {
   deckQuestionCount: number;
   onSave: (settings: BattleSettings) => void;
   onClose: () => void;
+  /**
+   * 'setup': the "Battle setup" step after picking a deck (deck summary, "Create battle", "Back").
+   * 'edit' (default): the lobby's "Battle settings" with "Save" and "Cancel".
+   */
+  mode?: 'setup' | 'edit';
+  /** Setup mode: the chosen deck's title, shown with its tile. */
+  deckTitle?: string;
+  /** Setup mode: goes back to the deck picker. */
+  onBack?: () => void;
 }
 
-/** Host-only lobby sheet: number of questions (presets + Custom stepper) and seconds per question. */
-export function BattleSettingsSheet({ visible, settings, deckQuestionCount, onSave, onClose }: BattleSettingsSheetProps) {
+/** Host-only sheet: number of questions (presets + Custom stepper) and seconds per question. */
+export function BattleSettingsSheet({
+  visible,
+  settings,
+  deckQuestionCount,
+  onSave,
+  onClose,
+  mode = 'edit',
+  deckTitle,
+  onBack,
+}: BattleSettingsSheetProps) {
+  const isSetup = mode === 'setup';
   const styles = useThemedStyles(makeStyles);
   const max = maxBattleQuestions(deckQuestionCount);
   const [draft, setDraft] = useState<BattleSettings>(settings);
@@ -51,9 +70,23 @@ export function BattleSettingsSheet({ visible, settings, deckQuestionCount, onSa
     <BottomSheet
       visible={visible}
       onClose={onClose}
-      header={<Text style={styles.title}>Battle settings</Text>}
-      confirm={{ title: 'Save', onPress: () => onSave(clampBattleSettings(draft, max)) }}
+      header={<Text style={styles.title}>{isSetup ? 'Battle setup' : 'Battle settings'}</Text>}
+      confirm={{ title: isSetup ? 'Create battle' : 'Save', onPress: () => onSave(clampBattleSettings(draft, max)) }}
+      cancelTitle={isSetup ? 'Back' : 'Cancel'}
+      onCancel={isSetup ? onBack : undefined}
     >
+      {isSetup && deckTitle ? (
+        <View style={styles.deckRow}>
+          <DeckTile title={deckTitle} size={44} />
+          <View style={styles.deckText}>
+            <Text style={styles.deckTitle} numberOfLines={2}>
+              {deckTitle}
+            </Text>
+            <Text style={styles.deckMeta}>{questionsLabel(deckQuestionCount)} in this deck</Text>
+          </View>
+        </View>
+      ) : null}
+
       <View style={styles.section}>
         <Text style={styles.label}>Number of questions</Text>
         <View style={styles.row} accessibilityRole="radiogroup">
@@ -127,6 +160,26 @@ const makeStyles = (colors: Palette) =>
       fontSize: 22,
       lineHeight: 28,
       color: colors.text,
+    },
+    deckRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      padding: spacing.md,
+      borderRadius: radius.input,
+      backgroundColor: colors.surfaceAlt,
+    },
+    deckText: {
+      flex: 1,
+    },
+    deckTitle: {
+      ...typography.cardTitle,
+      color: colors.text,
+    },
+    deckMeta: {
+      ...typography.small,
+      color: colors.textMuted,
+      marginTop: 2,
     },
     section: {
       paddingHorizontal: spacing.xs,

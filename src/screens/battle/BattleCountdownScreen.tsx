@@ -18,8 +18,8 @@ import { useConfirmLeave, usePhaseRoute } from './battleNavigation';
 
 type Props = NativeStackScreenProps<BattleStackParamList, 'BattleCountdown'>;
 
-/** Matches the engine's 3-second countdown. */
-const COUNTDOWN_SECONDS = 3;
+/** Matches the backend's 5-second countdown (5-4-3-2-1). */
+const COUNTDOWN_SECONDS = 5;
 
 export function BattleCountdownScreen({ navigation, route }: Props) {
   const { battleId } = route.params;
@@ -35,7 +35,7 @@ export function BattleCountdownScreen({ navigation, route }: Props) {
 
   const { meta, players } = battle;
 
-  // A tick on each number of the 3-2-1.
+  // A tick on each number of the 5-4-3-2-1.
   const { playTick } = useFeedback();
   const isCounting = battle.phase === 'countdown';
   const secondsLeft = useSecondsLeft(isCounting ? battle.phaseEndsAt : null);

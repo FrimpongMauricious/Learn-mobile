@@ -1,7 +1,7 @@
 import { BattleSettings } from '../types';
 import { questionsLabel } from './format';
 
-/** What a new battle starts with (and what Battle home's "How it works" shows). */
+/** What a new battle starts with. */
 export const DEFAULT_BATTLE_SETTINGS: BattleSettings = { questionCount: 10, secondsPerQuestion: 15 };
 
 export const BATTLE_QUESTION_PRESETS = [5, 10, 15, 20];

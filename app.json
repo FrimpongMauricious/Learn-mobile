@@ -15,10 +15,9 @@
     "android": {
       "package": "com.frimpongmauricious.learn",
       "adaptiveIcon": {
-        "backgroundColor": "#0e0e10",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "monochromeImage": "./assets/adaptive-icon-monochrome.png",
+        "backgroundColor": "#C8F169"
       },
       "predictiveBackGestureEnabled": false
     },
@@ -36,7 +35,20 @@
           "enableBackgroundPlayback": false
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#F4F4EF",
+          "dark": {
+            "image": "./assets/splash-icon-dark.png",
+            "backgroundColor": "#0E0F1A"
+          }
+        }
+      ]
     ]
   }
 }

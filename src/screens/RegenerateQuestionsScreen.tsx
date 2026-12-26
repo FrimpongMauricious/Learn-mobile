@@ -130,7 +130,7 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
       if (startIndex <= 1) {
         currentStep = 'fetching_questions';
         setUiState({ phase: 'running', step: currentStep });
-        const current = await getDeckQuestions(deck.id);
+        const current = await getDeckQuestions(deck.id, userId);
         avoidQuestionsRef.current = current.map((question) => question.questionText);
       }
 
@@ -231,7 +231,7 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
     <SafeAreaView style={styles.container} edges={['bottom']}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Card style={styles.deckCard}>
-          <DeckTile deckId={deck.id} title={deck.title} />
+          <DeckTile title={deck.title} />
           <View style={styles.flexText}>
             <Text style={styles.deckTitle} numberOfLines={1}>
               {deck.title}

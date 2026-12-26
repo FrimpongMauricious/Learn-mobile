@@ -8,3 +8,5 @@ export * from './PlayerAvatar';
 export * from './PlayerTile';
 export * from './Podium';
 export * from './ReconnectingBanner';
+export * from './PodiumConfetti';
+export * from './FinalStandings';

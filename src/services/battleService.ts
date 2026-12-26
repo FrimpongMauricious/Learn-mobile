@@ -65,7 +65,7 @@ import { recordServerTime, serverNow } from './serverClock';
  */
 
 /** How long the reveal shows on the Question screen before switching to Round results. */
-const QUESTION_REVEAL_MS = 1500;
+const QUESTION_REVEAL_MS = 1200;
 const MAX_PLAYERS = 6;
 /** After the last screen using a battle unmounts, wait this long before detaching (screens swap with replace). */
 const DETACH_GRACE_MS = 1500;
@@ -216,6 +216,7 @@ function leaderboardEntry(s: Session, playerId: string, questionIndex: number): 
     score: p.score ?? 0,
     pointsThisRound: p.lastPoints ?? 0,
     result: resultOf(p),
+    correct: p.correctCount ?? 0,
   };
 }
 
@@ -242,7 +243,8 @@ function buildReveal(s: Session): BattleReveal | null {
   };
 }
 
-/** The phase the screens should show. The backend's 4 s reveal is split: 1.5 s on Question, then Round. */
+/** The phase the screens should show. The backend's 3 s reveal is split: 1.2 s on Question, then Round for the rest
+ * (about 1.8 s); Round's "Next in" counts down to the reveal's phaseEndsAt on the server clock. */
 function derivePhase(s: Session): BattlePhase {
   if (s.summary) {
     return 'finished';
@@ -340,8 +342,12 @@ function buildSnapshot(): UseBattleResult {
     meta: {
       id: s.battleId,
       code: meta.code,
-      // No deck id in RTDB: the saved one (create/join), else the battle id still gives a stable tint.
-      deck: { id: s.deckId ?? s.battleId, title: meta.deckTitle, questionCount: meta.deckQuestionCount },
+      // Only the host knows the deck id (RTDB and non-host responses omit it); others tint by title.
+      deck: {
+        id: meta.hostId === s.userId ? s.deckId : null,
+        title: meta.deckTitle,
+        questionCount: meta.deckQuestionCount,
+      },
       questionCount: meta.questionCount,
       secondsPerQuestion: meta.secondsPerQuestion,
       deckQuestionCount: meta.deckQuestionCount,
@@ -404,6 +410,7 @@ function summaryFromResults(s: Session, results: BattleResultsResponse): BattleS
         score: r.score,
         pointsThisRound: live?.lastPoints ?? 0,
         result: resultOf(live),
+        correct: r.correctCount,
       };
     });
   const mine = results.ranking.find((r) => r.userId === s.userId);
@@ -890,7 +897,8 @@ async function runRematch(): Promise<RematchResult> {
     return { kind: 'joinNewCode' };
   }
   const isHost = s.meta.hostId === s.userId;
-  const deckId = s.deckId;
+  // Host-only: only the host has the deck id to create the new battle from.
+  const deckId = isHost ? s.deckId : null;
   const deck: BattleDeckRef | null = deckId
     ? { id: deckId, title: s.meta.deckTitle, questionCount: s.meta.deckQuestionCount }
     : null;

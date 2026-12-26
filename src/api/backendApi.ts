@@ -49,13 +49,17 @@ export async function getUser(userId: string): Promise<User> {
   return data;
 }
 
+/** The backend checks ?userId= against the path (400 without it). */
 export async function getDecksByUser(userId: string): Promise<Deck[]> {
-  const { data } = await backendClient.get<Deck[]>(`/api/decks/user/${userId}`);
+  const { data } = await backendClient.get<Deck[]>(`/api/decks/user/${userId}`, { params: { userId } });
   return data;
 }
 
-export async function getDeckQuestions(deckId: Deck['id']): Promise<Question[]> {
-  const { data } = await backendClient.get<Question[]>(`/api/decks/${deckId}/questions`);
+/** Owner only: 403 if userId doesn't own the deck. */
+export async function getDeckQuestions(deckId: Deck['id'], userId: string): Promise<Question[]> {
+  const { data } = await backendClient.get<Question[]>(`/api/decks/${deckId}/questions`, {
+    params: { userId },
+  });
   return data;
 }
 
@@ -101,13 +105,16 @@ export async function deleteDeck(deckId: Deck['id'], userId: string): Promise<vo
   await backendClient.delete(`/api/decks/${deckId}`, { params: { userId } });
 }
 
+/** userId must be the deck's owner (400 without it). */
 export async function bulkCreateQuestions(
   deckId: Deck['id'],
+  userId: string,
   payload: QuestionBulkCreatePayload
 ): Promise<Question[]> {
   const { data } = await backendClient.post<Question[]>(
     `/api/decks/${deckId}/questions/bulk`,
-    payload
+    payload,
+    { params: { userId } }
   );
   return data;
 }

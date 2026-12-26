@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Toast } from '../../components';
-import { Podium } from '../../components/battle';
+import { FinalStandings, Podium, PodiumConfetti } from '../../components/battle';
 import { useDecks } from '../../context/DecksContext';
 import { useFeedback } from '../../feedback';
 import { useBattle } from '../../hooks/useBattle';
@@ -93,16 +93,21 @@ export function BattlePodiumScreen({ navigation, route }: Props) {
     }
   };
 
-  // The win flourish, once, only for 1st place.
-  const { playWin } = useFeedback();
-  const wonPlayed = useRef(false);
-  const isWinner = summary?.myRank === 1;
+  // The flourish, once: the win sound for 1st place, the correct chime for 2nd or 3rd.
+  const { playWin, playCorrect } = useFeedback();
+  const flourishPlayed = useRef(false);
+  const myRank = summary?.myRank ?? 0;
   useEffect(() => {
-    if (isWinner && !wonPlayed.current) {
-      wonPlayed.current = true;
-      playWin();
+    if (flourishPlayed.current || myRank < 1 || myRank > 3) {
+      return;
     }
-  }, [isWinner, playWin]);
+    flourishPlayed.current = true;
+    if (myRank === 1) {
+      playWin();
+    } else {
+      playCorrect();
+    }
+  }, [myRank, playWin, playCorrect]);
 
   if (!meta || !summary) {
     return <SafeAreaView style={styles.container} edges={['top', 'bottom']} />;
@@ -121,10 +126,21 @@ export function BattlePodiumScreen({ navigation, route }: Props) {
           {meta.deck.title} battle
         </Text>
         <Text style={styles.headline}>{headline(summary.myRank)}</Text>
+        {!battle.isHost && summary.myRank > 3 ? (
+          <Text style={styles.subline}>
+            {`${(summary.standings.find((e) => e.isMe)?.score ?? 0).toLocaleString()} points · ${summary.correct}/${summary.total} correct`}
+          </Text>
+        ) : null}
 
         <View style={styles.podium}>
           <Podium standings={summary.standings} />
         </View>
+
+        {battle.isHost ? (
+          <View style={styles.standings}>
+            <FinalStandings standings={summary.standings} total={summary.total} />
+          </View>
+        ) : null}
 
         <View style={styles.statsRow}>
           {stats.map((stat) => (
@@ -151,6 +167,7 @@ export function BattlePodiumScreen({ navigation, route }: Props) {
         </View>
       </View>
       <Toast message={rematchError} tone="warning" />
+      <PodiumConfetti rank={summary.myRank} />
     </SafeAreaView>
   );
 }
@@ -179,6 +196,15 @@ const makeStyles = (colors: Palette, scheme: ColorScheme) =>
       color: colors.text,
       textAlign: 'center',
       marginTop: spacing.xs,
+    },
+    subline: {
+      ...typography.small,
+      color: colors.textMuted,
+      textAlign: 'center',
+      marginTop: spacing.xs,
+    },
+    standings: {
+      marginBottom: spacing.xl,
     },
     podium: {
       marginTop: spacing.xxl,

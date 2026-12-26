@@ -24,7 +24,7 @@ export function DeckPickerSheet({ visible, decks, onPick, onClose }: DeckPickerS
           ? `${levelLabel(deck.level)} · ${questionsLabel(deck.questionCount)}`
           : DECK_TOO_SMALL_MESSAGE,
         disabled: !canBattleWithDeck(deck.questionCount),
-        leading: <DeckTile deckId={deck.id} title={deck.title} size={40} />,
+        leading: <DeckTile title={deck.title} size={40} />,
         onPress: () => onPick({ id: deck.id, title: deck.title, questionCount: deck.questionCount }),
       }))}
     />

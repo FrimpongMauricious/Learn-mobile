@@ -190,7 +190,7 @@ export function LibraryScreen({ navigation }: Props) {
         header={
           menuDeck ? (
             <View style={styles.sheetHeader}>
-              <DeckTile deckId={menuDeck.id} title={menuDeck.title} />
+              <DeckTile title={menuDeck.title} />
               <View style={styles.flexText}>
                 <Text style={styles.deckTitle} numberOfLines={1}>
                   {menuDeck.title}
@@ -361,7 +361,7 @@ export function LibraryScreen({ navigation }: Props) {
               accessibilityRole="button"
             >
               <Card style={styles.deckCard}>
-                <DeckTile deckId={item.id} title={item.title} />
+                <DeckTile title={item.title} />
                 <View style={styles.flexText}>
                   <Text style={styles.deckTitle} numberOfLines={1}>
                     {item.title}

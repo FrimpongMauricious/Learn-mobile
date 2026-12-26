@@ -5,7 +5,7 @@ import { radius } from '../theme/spacing';
 import { typography } from '../theme/typography';
 
 interface DeckTileProps {
-  deckId: string;
+  /** Also picks the tint, so a deck is the same colour on every screen and for every battle player. */
   title: string;
   size?: number;
 }
@@ -25,13 +25,13 @@ export function deckInitials(title: string): string {
   return (words[0][0] + words[1][0]).toUpperCase();
 }
 
-/** The coloured square with a deck's initials; the tint is fixed per deck id. */
-export function DeckTile({ deckId, title, size = 48 }: DeckTileProps) {
+/** The coloured square with a deck's initials; the tint comes from the deck's title. */
+export function DeckTile({ title, size = 48 }: DeckTileProps) {
   return (
     <View
       style={[
         styles.tile,
-        { width: size, height: size, backgroundColor: deckTint(deckId) },
+        { width: size, height: size, backgroundColor: deckTint(title.trim()) },
       ]}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"

@@ -154,14 +154,16 @@ export const fixedColors = {
   answerTints: ['#9C8CFF', '#5EE0B5', '#FFC560', '#FF9C8F'] as readonly string[],
   /** The winner's crown on the battle podium (amber, both modes). */
   crown: '#FFC560',
+  /** Podium confetti: lime, violet, teal, amber, coral. */
+  confetti: ['#C8F169', '#9C8CFF', '#5EE0B5', '#FFC560', '#FF9C8F'] as readonly string[],
 } as const;
 
 
-/** A deck's tile colour, chosen deterministically from a hash of its id. */
-export function deckTint(deckId: string): string {
+/** A deck's tile colour, chosen deterministically from a hash of its title. */
+export function deckTint(key: string): string {
   let hash = 0;
-  for (let i = 0; i < deckId.length; i++) {
-    hash = (hash * 31 + deckId.charCodeAt(i)) | 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) | 0;
   }
   const tints = fixedColors.deckTints;
   return tints[Math.abs(hash) % tints.length];

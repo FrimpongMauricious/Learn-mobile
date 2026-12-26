@@ -36,6 +36,14 @@ export interface BattleDeckRef {
   questionCount?: number;
 }
 
+/** The battle's deck as shown on the battle screens. */
+export interface BattleDeckInfo {
+  /** Known to the host only; null for everyone else (they go by title). */
+  id: string | null;
+  title: string;
+  questionCount?: number;
+}
+
 /** What the host can change in the lobby. */
 export interface BattleSettings {
   questionCount: number;
@@ -46,7 +54,7 @@ export interface BattleMeta {
   id: string;
   /** 5 characters, A–Z and 2–9. */
   code: string;
-  deck: BattleDeckRef;
+  deck: BattleDeckInfo;
   questionCount: number;
   secondsPerQuestion: number;
   /** Questions available in the deck: the most questionCount can be. */
@@ -100,6 +108,8 @@ export interface LeaderboardEntry {
   score: number;
   pointsThisRound: number;
   result: BattleAnswerResult;
+  /** Questions answered correctly so far (final standings show it). */
+  correct?: number;
 }
 
 /** Set once a question closes (time up or everyone answered). */

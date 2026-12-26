@@ -37,11 +37,24 @@ interface BottomSheetProps {
   children?: React.ReactNode;
   /** A primary button above Cancel (e.g. Save). */
   confirm?: { title: string; onPress: () => void; disabled?: boolean };
+  /** Label of the bottom button that closes the sheet (default "Cancel"). */
+  cancelTitle?: string;
+  /** What the bottom button does (default onClose), e.g. go back a step. */
+  onCancel?: () => void;
   onClose: () => void;
 }
 
 /** A Modal that slides up: scrim, rounded sheet with a handle, action rows and a Cancel pill. */
-export function BottomSheet({ visible, header, actions = [], children, confirm, onClose }: BottomSheetProps) {
+export function BottomSheet({
+  visible,
+  header,
+  actions = [],
+  children,
+  confirm,
+  cancelTitle = 'Cancel',
+  onCancel,
+  onClose,
+}: BottomSheetProps) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
 
@@ -110,7 +123,7 @@ export function BottomSheet({ visible, header, actions = [], children, confirm, 
               style={styles.confirm}
             />
           )}
-          <Button title="Cancel" variant="secondary" onPress={onClose} style={styles.cancel} />
+          <Button title={cancelTitle} variant="secondary" onPress={onCancel ?? onClose} style={styles.cancel} />
         </SafeAreaView>
       </View>
     </Modal>

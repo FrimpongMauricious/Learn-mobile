@@ -15,6 +15,7 @@ import { Palette } from '../../theme/colors';
 import { radius, screenPadding, spacing } from '../../theme/spacing';
 import { fonts, typography } from '../../theme/typography';
 import { useThemedStyles } from '../../theme/useThemedStyles';
+import { answerLayoutFor } from '../../utils/answerLayout';
 import { useConfirmLeave, usePhaseRoute } from './battleNavigation';
 
 type Props = NativeStackScreenProps<BattleStackParamList, 'BattleQuestion'>;
@@ -94,6 +95,8 @@ export function BattleQuestionScreen({ navigation, route }: Props) {
     return index === myAnswer ? 'selected' : 'faded';
   };
 
+  // 2×2 only when every option is short; otherwise full-width rows, so no option is ever cut off.
+  const layout = answerLayoutFor(question.options);
   const rows = [question.options.slice(0, 2), question.options.slice(2, 4)];
 
   let status: React.ReactNode = null;
@@ -139,15 +142,16 @@ export function BattleQuestionScreen({ navigation, route }: Props) {
         <Text style={styles.question}>{question.text}</Text>
 
         <View style={styles.grid}>
-          {rows.map((row, r) => (
-            <View key={r} style={styles.gridRow}>
+          {(layout === 'grid' ? rows : question.options.map((option) => [option])).map((row, r) => (
+            <View key={r} style={layout === 'grid' ? styles.gridRow : undefined}>
               {row.map((option, c) => {
-                const index = r * 2 + c;
+                const index = layout === 'grid' ? r * 2 + c : r;
                 return (
                   <AnswerTile
                     key={`${question.id}-${index}`}
                     index={index}
                     text={option}
+                    layout={layout}
                     state={tileState(index)}
                     // Locked the moment it's tapped: no changing the answer.
                     disabled={locked || closed}

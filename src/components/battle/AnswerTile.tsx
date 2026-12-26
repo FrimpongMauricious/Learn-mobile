@@ -6,6 +6,7 @@ import { cardShadow, fixedColors, Palette } from '../../theme/colors';
 import { radius, spacing } from '../../theme/spacing';
 import { fonts, typography } from '../../theme/typography';
 import { useThemedStyles } from '../../theme/useThemedStyles';
+import { AnswerLayout, optionFontSize, optionLineHeight } from '../../utils/answerLayout';
 
 export type AnswerTileState = 'default' | 'selected' | 'faded' | 'correct' | 'wrong';
 
@@ -19,10 +20,12 @@ interface AnswerTileProps {
   onPress: () => void;
   /** A short line under the answer, e.g. "Answer not sent". */
   note?: string;
+  /** 'grid' = one cell of the 2×2 grid; 'list' = a full-width row (letter left, text wrapping right). */
+  layout?: AnswerLayout;
 }
 
-/** One tile of the 2×2 answer grid. */
-export function AnswerTile({ index, text, state, disabled, onPress, note }: AnswerTileProps) {
+/** One answer option. The text is never truncated, in either layout. */
+export function AnswerTile({ index, text, state, disabled, onPress, note, layout = 'grid' }: AnswerTileProps) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const letter = LETTERS[index] ?? String(index + 1);
@@ -31,12 +34,42 @@ export function AnswerTile({ index, text, state, disabled, onPress, note }: Answ
   const letterBg = state === 'selected' ? colors.accent : tint;
   const letterInk = state === 'selected' ? colors.onAccent : fixedColors.tintInk;
 
+  const fontSize = optionFontSize(text);
+  const letterSquare = (
+    <View style={[styles.letter, { backgroundColor: letterBg }]}>
+      <Text style={[styles.letterText, { color: letterInk }]}>{letter}</Text>
+    </View>
+  );
+  const mark =
+    state === 'correct' ? (
+      <View style={[styles.mark, { backgroundColor: colors.successBg }]}>
+        <Ionicons name="checkmark" size={16} color={colors.easy} />
+      </View>
+    ) : state === 'wrong' ? (
+      <View style={[styles.mark, { backgroundColor: colors.errorBg }]}>
+        <Ionicons name="close" size={16} color={colors.hard} />
+      </View>
+    ) : null;
+  // No numberOfLines: answers always show in full.
+  const answerText = (
+    <Text style={[styles.text, { fontSize, lineHeight: optionLineHeight(fontSize) }]}>{text}</Text>
+  );
+  const noteRow = note ? (
+    <View style={styles.noteRow}>
+      <Ionicons name="cloud-offline-outline" size={14} color={colors.hard} />
+      <Text style={styles.note} accessibilityLiveRegion="polite">
+        {note}
+      </Text>
+    </View>
+  ) : null;
+
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       style={[
         styles.tile,
+        layout === 'list' && styles.tileList,
         state === 'selected' && styles.selected,
         state === 'faded' && styles.faded,
         state === 'correct' && styles.correct,
@@ -46,31 +79,24 @@ export function AnswerTile({ index, text, state, disabled, onPress, note }: Answ
       accessibilityLabel={`${letter}: ${text}`}
       accessibilityState={{ selected: state === 'selected', disabled }}
     >
-      <View style={styles.topRow}>
-        <View style={[styles.letter, { backgroundColor: letterBg }]}>
-          <Text style={[styles.letterText, { color: letterInk }]}>{letter}</Text>
-        </View>
-        {state === 'correct' && (
-          <View style={[styles.mark, { backgroundColor: colors.successBg }]}>
-            <Ionicons name="checkmark" size={16} color={colors.easy} />
+      {layout === 'list' ? (
+        <View style={styles.listRow}>
+          {letterSquare}
+          <View style={styles.listText}>
+            {answerText}
+            {noteRow}
           </View>
-        )}
-        {state === 'wrong' && (
-          <View style={[styles.mark, { backgroundColor: colors.errorBg }]}>
-            <Ionicons name="close" size={16} color={colors.hard} />
-          </View>
-        )}
-      </View>
-      <Text style={styles.text} numberOfLines={4}>
-        {text}
-      </Text>
-      {!!note && (
-        <View style={styles.noteRow}>
-          <Ionicons name="cloud-offline-outline" size={14} color={colors.hard} />
-          <Text style={styles.note} accessibilityLiveRegion="polite">
-            {note}
-          </Text>
+          {mark}
         </View>
+      ) : (
+        <>
+          <View style={styles.topRow}>
+            {letterSquare}
+            {mark}
+          </View>
+          {answerText}
+          {noteRow}
+        </>
       )}
     </Pressable>
   );
@@ -90,6 +116,24 @@ const makeStyles = (colors: Palette, scheme: ColorScheme) =>
       // Letter square at the top, answer text at the bottom.
       justifyContent: 'space-between',
       ...cardShadow(scheme),
+    },
+    // Full-width row, like the solo Quiz options.
+    tileList: {
+      flex: 0,
+      minHeight: 64,
+      borderRadius: radius.option,
+      justifyContent: 'center',
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.lg,
+    },
+    listRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    listText: {
+      flex: 1,
+      gap: spacing.xs,
     },
     selected: {
       backgroundColor: colors.selectedBg,

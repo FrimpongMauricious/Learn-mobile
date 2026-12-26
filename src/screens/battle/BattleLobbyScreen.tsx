@@ -1,6 +1,5 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useEffect, useRef, useState } from 'react';
-import { Ionicons } from '@expo/vector-icons';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, DeckTile, IconButton, Toast } from '../../components';
@@ -17,6 +16,7 @@ import { useThemedStyles } from '../../theme/useThemedStyles';
 import { BattleDeckRef, BattlePlayer, BattleSettings } from '../../types';
 import { battleSettingsLabel } from '../../utils/battleSettings';
 import { usePhaseRoute } from './battleNavigation';
+import { saveLastBattleSettings } from '../../services/battlePrefs';
 import { BattleSettingsSheet } from './BattleSettingsSheet';
 import { DeckPickerSheet } from './DeckPickerSheet';
 
@@ -86,6 +86,7 @@ export function BattleLobbyScreen({ navigation, route }: Props) {
 
   const handleSaveSettings = (settings: BattleSettings) => {
     setSettingsOpen(false);
+    saveLastBattleSettings(settings);
     actions.updateSettings(settings);
   };
 
@@ -126,39 +127,37 @@ export function BattleLobbyScreen({ navigation, route }: Props) {
 
       <ScrollView contentContainerStyle={styles.content}>
         <Card style={styles.deckCard}>
-          <DeckTile deckId={meta.deck.id} title={meta.deck.title} size={44} />
-          <Pressable
-            style={styles.flexText}
-            onPress={() => setSettingsOpen(true)}
-            disabled={!canEditSettings}
-            accessibilityRole={canEditSettings ? 'button' : 'text'}
-            accessibilityHint={canEditSettings ? 'Opens battle settings' : undefined}
-          >
-            <Text style={styles.deckTitle} numberOfLines={1}>
-              {meta.deck.title}
-            </Text>
-            <View style={styles.metaRow}>
+          <View style={styles.deckRow}>
+            <DeckTile title={meta.deck.title} size={44} />
+            <View style={styles.flexText}>
+              <Text style={styles.deckTitle} numberOfLines={1}>
+                {meta.deck.title}
+              </Text>
               <Text style={styles.deckMeta} numberOfLines={1}>
                 {battleSettingsLabel(meta)}
               </Text>
-              {canEditSettings && (
-                <>
-                  <Ionicons name="options-outline" size={14} color={colors.accentText} />
-                  <Text style={styles.settingsLink}>Settings</Text>
-                </>
-              )}
             </View>
-          </Pressable>
-          {isHost && battle.canChangeDeck && (
-            <Pressable
-              onPress={() => setPickerOpen(true)}
-              disabled={(decks?.length ?? 0) === 0}
-              style={styles.changeButton}
-              accessibilityRole="button"
-              accessibilityLabel="Change deck"
-            >
-              <Text style={styles.changeText}>Change</Text>
-            </Pressable>
+            {isHost && battle.canChangeDeck && (
+              <Pressable
+                onPress={() => setPickerOpen(true)}
+                disabled={(decks?.length ?? 0) === 0}
+                style={styles.changeButton}
+                accessibilityRole="button"
+                accessibilityLabel="Change deck"
+              >
+                <Text style={styles.changeText}>Change</Text>
+              </Pressable>
+            )}
+          </View>
+          {canEditSettings && (
+            <Button
+              title="Edit settings"
+              icon="options-outline"
+              variant="secondary"
+              size="compact"
+              onPress={() => setSettingsOpen(true)}
+              style={styles.editSettings}
+            />
           )}
         </Card>
 
@@ -246,12 +245,17 @@ const makeStyles = (colors: Palette, scheme: ColorScheme) =>
       gap: spacing.lg,
     },
     deckCard: {
+      gap: spacing.md,
+      paddingVertical: spacing.md + 2,
+      ...cardShadow(scheme),
+    },
+    deckRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.md,
-      paddingVertical: spacing.md + 2,
-      paddingRight: spacing.sm,
-      ...cardShadow(scheme),
+    },
+    editSettings: {
+      alignSelf: 'stretch',
     },
     flexText: {
       flex: 1,
@@ -260,22 +264,11 @@ const makeStyles = (colors: Palette, scheme: ColorScheme) =>
       ...typography.cardTitle,
       color: colors.text,
     },
-    metaRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.xs,
-      marginTop: 2,
-    },
     deckMeta: {
       ...typography.bodyRegular,
       fontSize: 14,
       color: colors.textMuted,
-      flexShrink: 1,
-    },
-    settingsLink: {
-      ...typography.caption,
-      fontSize: 13,
-      color: colors.accentText,
+      marginTop: 2,
     },
     changeButton: {
       minHeight: MIN_TOUCH,
