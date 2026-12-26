@@ -11,7 +11,7 @@ export interface Deck {
   ownerId: string;
   /** True when the backend has the deck's stored /parse content, so its questions can be regenerated. */
   canRegenerate: boolean;
-  /** Number of questions in the deck, as sent by GET /api/decks/user/{userId}. */
+  /** Number of questions in the deck, as sent by GET /api/decks/mine. */
   questionCount: number;
   createdAt?: string;
 }
@@ -21,7 +21,6 @@ export interface DeckCreatePayload {
   subject: string;
   level: Level;
   sourceFileRef: string;
-  ownerId: string;
   /** The /parse JSON, stringified; stored so the deck's questions can be regenerated later. */
   parsedContent?: string;
 }

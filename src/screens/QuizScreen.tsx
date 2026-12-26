@@ -112,7 +112,6 @@ export function QuizScreen({ route, navigation }: Props) {
     try {
       if (userId !== null) {
         const attempt = await createQuizAttempt({
-          userId,
           deckId,
           score,
           answersJson: JSON.stringify(results),

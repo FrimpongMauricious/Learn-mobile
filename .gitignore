@@ -44,3 +44,6 @@ coverage/
 # generated native folders
 /ios
 /android
+
+# Battle bot: saved dev refresh tokens
+scripts/battle-bot/.sessions.json

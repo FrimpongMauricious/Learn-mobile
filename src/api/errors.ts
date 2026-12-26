@@ -36,6 +36,9 @@ export function describeBackendError(
   if (status === 400) {
     return overrides[400] ?? serverMessage(body) ?? DEFAULT_MESSAGES[400];
   }
+  if (status === 429) {
+    return serverMessage(body) ?? 'Too many requests. Try again in a few minutes.';
+  }
   if (status === 403 || status === 404 || status === 409) {
     return overrides[status] ?? DEFAULT_MESSAGES[status];
   }

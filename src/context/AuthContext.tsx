@@ -7,28 +7,74 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
-import { getUser, login as loginRequest, register as registerRequest } from '../api/backendApi';
-import { clearAllDeckCaches } from '../storage/deckCache';
-import { User } from '../types';
+import {
+  getMe,
+  login as loginRequest,
+  logout as logoutRequest,
+  register as registerRequest,
+} from '../api/backendApi';
+import {
+  clearSessionTokens,
+  getRefreshToken,
+  isSessionExpiredError,
+  onSessionExpired,
+  refreshSession,
+  SESSION_EXPIRED_MESSAGE,
+  setSessionTokens,
+} from '../api/session';
 import { battleService } from '../hooks/useBattle';
+import { clearAllDeckCaches } from '../storage/deckCache';
+import { AuthResponse, User } from '../types';
 
-const USER_ID_STORAGE_KEY = '@learn/userId';
+/** Before JWT auth the app kept only the user id here; such sessions are cleared once. */
+const LEGACY_USER_ID_KEY = '@learn/userId';
+/** The signed-in user's profile (not a secret), so the app can open offline with a saved session. */
+const USER_STORAGE_KEY = 'learn.user';
 
-// Backend user ids are UUIDs (e.g. "f3f99e47-cb0d-4cae-9525-2fde23466506"), not
-// numbers — never run Number()/parseInt()/unary + on a userId. Doing so silently
-// produces NaN, which then gets sent to the backend as e.g. GET /api/users/NaN.
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TOO_MANY_ATTEMPTS_MESSAGE = 'Too many attempts. Try again in a few minutes.';
 
-function isValidUserId(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && value !== 'NaN' && UUID_REGEX.test(value);
+function log(message: string, err?: unknown) {
+  if (__DEV__) {
+    // Only the message: errors from auth calls can carry request bodies.
+    console.log(`[auth] ${message}`, err instanceof Error ? err.message : '');
+  }
+}
+
+function statusOf(err: unknown): number | undefined {
+  return axios.isAxiosError(err) ? err.response?.status : undefined;
+}
+
+async function readSavedUser(): Promise<User | null> {
+  try {
+    const raw = await AsyncStorage.getItem(USER_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Partial<User>) : null;
+    return parsed && typeof parsed.id === 'string' && typeof parsed.username === 'string' ? (parsed as User) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Sessions from before JWT auth (a bare saved user id): forget them so the user logs in again. */
+async function clearLegacySession(): Promise<void> {
+  try {
+    if ((await AsyncStorage.getItem(LEGACY_USER_ID_KEY)) !== null) {
+      await AsyncStorage.removeItem(LEGACY_USER_ID_KEY);
+      await clearAllDeckCaches();
+    }
+  } catch (err) {
+    log('could not clear the old session', err);
+  }
 }
 
 interface AuthContextValue {
   userId: string | null;
   user: User | null;
   isLoading: boolean;
+  /** Shown on the Login screen, e.g. "Your session expired. Please log in again." */
+  sessionNotice: string | null;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -37,94 +83,154 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: PropsWithChildren) {
-  const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const userRef = useRef<User | null>(null);
+  const loggingOutRef = useRef(false);
 
+  const applyUser = useCallback((next: User | null) => {
+    userRef.current = next;
+    setUser(next);
+  }, []);
+
+  /** Everything this device keeps for the signed-in user: battle, tokens, cached profile and decks. */
+  const clearLocalSession = useCallback(async () => {
+    // Leave Battle Mode on this device: detach listeners, sign out of Firebase, forget the saved battle.
+    await battleService.endSession().catch(() => undefined);
+    await clearSessionTokens();
+    await AsyncStorage.removeItem(USER_STORAGE_KEY).catch(() => undefined);
+    // The in-memory deck list is dropped by DecksProvider when userId becomes null.
+    await clearAllDeckCaches().catch((err) => log('could not clear deck cache', err));
+    applyUser(null);
+  }, [applyUser]);
+
+  // On start: drop pre-JWT sessions, then restore the session from the saved refresh token.
   useEffect(() => {
     (async () => {
       try {
-        const stored = await AsyncStorage.getItem(USER_ID_STORAGE_KEY);
-        if (!isValidUserId(stored)) {
-          // Covers null/undefined (no stored session) as well as corrupt
-          // values (e.g. a leftover "NaN") — either way, clear it and drop
-          // to Login instead of calling the API with a broken id.
-          if (stored !== null) {
-            await AsyncStorage.removeItem(USER_ID_STORAGE_KEY);
-          }
+        await clearLegacySession();
+        if (!(await getRefreshToken())) {
           return;
         }
         try {
-          const hydratedUser = await getUser(stored);
-          setUserId(stored);
-          setUser(hydratedUser);
+          await refreshSession();
+          const me = await getMe();
+          applyUser(me);
+          AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(me)).catch(() => undefined);
         } catch (err) {
-          if (axios.isAxiosError(err) && err.response?.status === 404) {
-            await AsyncStorage.removeItem(USER_ID_STORAGE_KEY);
-          } else {
-            // Transient failure (e.g. backend unreachable at boot) — stay
-            // logged in with the stored id rather than bouncing to Login.
-            setUserId(stored);
+          if (isSessionExpiredError(err)) {
+            // The refresh token was refused; tokens are already cleared.
+            await AsyncStorage.removeItem(USER_STORAGE_KEY).catch(() => undefined);
+            return;
           }
+          // Offline or the server is down: open with the saved profile; requests refresh when they can.
+          log('could not restore the session now', err);
+          applyUser(await readSavedUser());
         }
       } finally {
         setIsLoading(false);
       }
     })();
-  }, []);
+  }, [applyUser]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    try {
-      const loggedInUser = await loginRequest({ email, password });
-      if (!isValidUserId(loggedInUser.id)) {
-        throw new Error('Received an invalid user id from the server.');
-      }
-      await AsyncStorage.setItem(USER_ID_STORAGE_KEY, loggedInUser.id);
-      setUserId(loggedInUser.id);
-      setUser(loggedInUser);
-    } catch (err) {
-      if (axios.isAxiosError(err) && err.response?.status === 401) {
-        throw new Error('Invalid email or password');
-      }
-      throw err;
-    }
-  }, []);
+  // A refresh failed mid-session (refresh token expired or revoked): log out and say why.
+  useEffect(
+    () =>
+      onSessionExpired(() => {
+        if (!userRef.current || loggingOutRef.current) {
+          return;
+        }
+        clearLocalSession().finally(() => setSessionNotice(SESSION_EXPIRED_MESSAGE));
+      }),
+    [clearLocalSession]
+  );
 
-  const register = useCallback(async (email: string, username: string, password: string) => {
-    try {
-      const newUser = await registerRequest({ email, username, password });
-      if (!isValidUserId(newUser.id)) {
-        throw new Error('Received an invalid user id from the server.');
+  const startSession = useCallback(
+    async (auth: AuthResponse) => {
+      await setSessionTokens({ accessToken: auth.accessToken, refreshToken: auth.refreshToken });
+      AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(auth.user)).catch(() => undefined);
+      setSessionNotice(null);
+      applyUser(auth.user);
+    },
+    [applyUser]
+  );
+
+  const login = useCallback(
+    async (email: string, password: string) => {
+      try {
+        await startSession(await loginRequest({ email, password }));
+      } catch (err) {
+        const status = statusOf(err);
+        if (status === 401) {
+          throw new Error('Invalid email or password');
+        }
+        if (status === 429) {
+          throw new Error(TOO_MANY_ATTEMPTS_MESSAGE);
+        }
+        throw err;
       }
-      await AsyncStorage.setItem(USER_ID_STORAGE_KEY, newUser.id);
-      setUserId(newUser.id);
-      setUser(newUser);
-    } catch (err) {
-      if (axios.isAxiosError(err) && err.response?.status === 409) {
-        const data = err.response.data as { message?: string } | undefined;
-        throw new Error(data?.message ?? 'An account with that email or username already exists');
+    },
+    [startSession]
+  );
+
+  const register = useCallback(
+    async (email: string, username: string, password: string) => {
+      try {
+        await startSession(await registerRequest({ email, username, password }));
+      } catch (err) {
+        const status = statusOf(err);
+        if (status === 409 && axios.isAxiosError(err)) {
+          const data = err.response?.data as { message?: string } | undefined;
+          throw new Error(data?.message ?? 'An account with that email or username already exists');
+        }
+        if (status === 429) {
+          throw new Error(TOO_MANY_ATTEMPTS_MESSAGE);
+        }
+        throw err;
       }
-      throw err;
-    }
-  }, []);
+    },
+    [startSession]
+  );
 
   const logout = useCallback(async () => {
-    // Leave Battle Mode on this device: detach listeners, sign out of Firebase, forget the saved battle.
-    await battleService.endSession().catch(() => undefined);
-    await AsyncStorage.removeItem(USER_ID_STORAGE_KEY);
-    // The in-memory deck list is dropped by DecksProvider when userId becomes null.
-    await clearAllDeckCaches().catch((err) => {
-      if (__DEV__) {
-        console.log('[auth] could not clear deck cache', err);
+    loggingOutRef.current = true;
+    try {
+      // Battle first: leaving a battle needs the access token.
+      await battleService.endSession().catch(() => undefined);
+      // Revoke the refresh token on the server; best effort (offline logout still works locally).
+      const refreshToken = await getRefreshToken();
+      if (refreshToken) {
+        try {
+          await logoutRequest(refreshToken);
+        } catch (err) {
+          if (statusOf(err) === 401) {
+            // The access token had expired: renew it once, then revoke the new refresh token.
+            try {
+              await refreshSession();
+              const renewed = await getRefreshToken();
+              if (renewed) {
+                await logoutRequest(renewed);
+              }
+            } catch (retryErr) {
+              log('could not log out on the server', retryErr);
+            }
+          } else {
+            log('could not log out on the server', err);
+          }
+        }
       }
-    });
-    setUserId(null);
-    setUser(null);
-  }, []);
+      await clearLocalSession();
+      setSessionNotice(null);
+    } finally {
+      loggingOutRef.current = false;
+    }
+  }, [clearLocalSession]);
 
+  const userId = user?.id ?? null;
   const value = useMemo<AuthContextValue>(
-    () => ({ userId, user, isLoading, login, register, logout }),
-    [userId, user, isLoading, login, register, logout]
+    () => ({ userId, user, isLoading, sessionNotice, login, register, logout }),
+    [userId, user, isLoading, sessionNotice, login, register, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

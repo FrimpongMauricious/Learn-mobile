@@ -144,7 +144,7 @@ export function LibraryScreen({ navigation }: Props) {
     setActionBusy(true);
     setActionError(null);
     try {
-      const updated = await renameDeck(renameTarget.id, userId, { title: trimmedRename });
+      const updated = await renameDeck(renameTarget.id, { title: trimmedRename });
       // Keep the list's questionCount if the rename response leaves it out.
       updateDeck(renameTarget.id, { ...updated, questionCount: updated.questionCount ?? renameTarget.questionCount });
       setRenameTarget(null);
@@ -165,7 +165,7 @@ export function LibraryScreen({ navigation }: Props) {
     setActionBusy(true);
     setActionError(null);
     try {
-      await deleteDeck(deleteTarget.id, userId);
+      await deleteDeck(deleteTarget.id);
       removeDeck(deleteTarget.id);
       setDeleteTarget(null);
       showToast(`Deleted '${deleteTarget.title}'.`);

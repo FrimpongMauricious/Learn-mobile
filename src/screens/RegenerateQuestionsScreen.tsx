@@ -5,7 +5,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { getDeckParsedContent, getDeckQuestions, replaceDeckQuestions } from '../api/backendApi';
 import { describeBackendError } from '../api/errors';
 import { FRIENDLY_ERROR_MESSAGE } from '../api/interceptors';
-import { generateQuestions, getParserClientError, isAiUnavailableError } from '../api/parserApi';
+import {
+  checkParserHealth,
+  generateQuestions,
+  getParserClientError,
+  isAiUnavailableError,
+  isParserUnreachableError,
+  PARSER_UNREACHABLE_MESSAGE,
+  isParserRateLimited,
+  PARSER_RATE_LIMIT_MESSAGE,
+} from '../api/parserApi';
 import { Ionicons } from '@expo/vector-icons';
 import { Button, Card, DeckTile, ErrorBanner, InfoBanner, LoadingOverlay, QuestionCountPicker } from '../components';
 import { useAuth } from '../context/AuthContext';
@@ -80,6 +89,7 @@ type UiState =
   | { phase: 'running'; step: StepName }
   | { phase: 'no_questions' }
   | { phase: 'ai_unavailable' }
+  | { phase: 'parser_unreachable' }
   | { phase: 'error'; step: StepName; message: string }
   | { phase: 'success'; totalQuestions: number; contentNotice: string | null };
 
@@ -124,19 +134,21 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
       if (startIndex <= 0) {
         currentStep = 'fetching_content';
         setUiState({ phase: 'running', step: currentStep });
-        parsedRef.current = parseStoredContent(await getDeckParsedContent(deck.id, userId));
+        parsedRef.current = parseStoredContent(await getDeckParsedContent(deck.id));
       }
 
       if (startIndex <= 1) {
         currentStep = 'fetching_questions';
         setUiState({ phase: 'running', step: currentStep });
-        const current = await getDeckQuestions(deck.id, userId);
+        const current = await getDeckQuestions(deck.id);
         avoidQuestionsRef.current = current.map((question) => question.questionText);
       }
 
       if (startIndex <= 2) {
         currentStep = 'generating';
         setUiState({ phase: 'running', step: currentStep });
+        // Fail fast if the parser is down, instead of waiting out the long generate timeout.
+        await checkParserHealth();
         const generated = await generateQuestions(
           parsedRef.current as ParsedSlideFile,
           targetCountRef.current,
@@ -153,7 +165,7 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
       currentStep = 'saving';
       setUiState({ phase: 'running', step: currentStep });
       const generated = generatedRef.current as GenerateQuestionsResponse;
-      const saved = await replaceDeckQuestions(deck.id, userId, {
+      const saved = await replaceDeckQuestions(deck.id, {
         questions: generated.questions.map(toQuestionCreatePayload),
       });
 
@@ -203,6 +215,11 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
 
   if (uiState.phase === 'no_questions') {
     return errorScreen("Couldn't generate new questions from this content.", () => setUiState({ phase: 'form' }));
+  }
+
+  if (uiState.phase === 'parser_unreachable') {
+    // Retry starts again at the health check and the generate step (the fetched content is kept).
+    return errorScreen(PARSER_UNREACHABLE_MESSAGE, () => runFlow('generating'));
   }
 
   if (uiState.phase === 'error') {
@@ -270,11 +287,17 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
 }
 
 function describeFailure(step: StepName, err: unknown): UiState {
+  if (isParserUnreachableError(err)) {
+    return { phase: 'parser_unreachable' };
+  }
   if (step === 'generating' && isAiUnavailableError(err)) {
     return { phase: 'ai_unavailable' };
   }
   if (err instanceof UnreadableContentError) {
     return { phase: 'error', step, message: err.message };
+  }
+  if (step === 'generating' && isParserRateLimited(err)) {
+    return { phase: 'error', step, message: PARSER_RATE_LIMIT_MESSAGE };
   }
   if (step === 'generating') {
     // Parser errors: a 4xx detail if it sent one; network and 5xx errors already carry the friendly message.

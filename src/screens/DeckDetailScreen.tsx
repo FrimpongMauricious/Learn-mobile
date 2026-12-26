@@ -39,7 +39,7 @@ export function DeckDetailScreen({ route, navigation }: Props) {
     }
     setState({ status: 'loading' });
     try {
-      const questions = await getDeckQuestions(deck.id, userId);
+      const questions = await getDeckQuestions(deck.id);
       setState({ status: 'ready', questions });
     } catch (err) {
       setState({

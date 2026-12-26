@@ -1,4 +1,5 @@
-import { AxiosError, AxiosInstance } from 'axios';
+import { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
+import { getAccessToken, isSessionExpiredError, refreshSession } from './session';
 
 export const FRIENDLY_ERROR_MESSAGE =
   "Couldn't reach the server. Check your connection and try again.";
@@ -10,7 +11,16 @@ interface InterceptorOptions {
    * screen can recognise it. Never called for network errors with no response.
    */
   passThroughServerError?: (error: AxiosError) => boolean;
+  /**
+   * Send "Authorization: Bearer <access token>" on every request. On a 401, refresh the session
+   * once (concurrent 401s share one refresh call) and retry the request with the new token. If the
+   * refresh token is refused, the request fails with SessionExpiredError and the app logs out.
+   * skipRefresh: URLs whose 401 means something else (e.g. wrong password on login).
+   */
+  auth?: { skipRefresh?: (url: string) => boolean };
 }
+
+type RetriableConfig = InternalAxiosRequestConfig & { _authRetried?: boolean };
 
 const MAX_LOGGED_BODY_CHARS = 500;
 
@@ -64,9 +74,43 @@ export function attachInterceptors(
     );
   }
 
+  const auth = options.auth;
+  if (auth) {
+    instance.interceptors.request.use((config) => {
+      const token = getAccessToken();
+      if (token) {
+        config.headers.set('Authorization', `Bearer ${token}`);
+      }
+      return config;
+    });
+
+    instance.interceptors.response.use(
+      (response) => response,
+      async (error: AxiosError) => {
+        const config = error.config as RetriableConfig | undefined;
+        if (
+          error.response?.status !== 401 ||
+          !config ||
+          config._authRetried ||
+          auth.skipRefresh?.(config.url ?? '')
+        ) {
+          return Promise.reject(error);
+        }
+        config._authRetried = true;
+        // Rejects with SessionExpiredError (refresh token refused) or a network error.
+        const token = await refreshSession();
+        config.headers.set('Authorization', `Bearer ${token}`);
+        return instance.request(config);
+      }
+    );
+  }
+
   instance.interceptors.response.use(
     (response) => response,
     (error: AxiosError) => {
+      if (isSessionExpiredError(error as unknown)) {
+        return Promise.reject(error);
+      }
       const status = error.response?.status;
       if (!error.response) {
         return Promise.reject(new Error(FRIENDLY_ERROR_MESSAGE));

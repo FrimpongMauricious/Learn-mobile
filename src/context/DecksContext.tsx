@@ -8,7 +8,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { getDecksByUser, getQuizAttemptsByUser } from '../api/backendApi';
+import { getMyDecks, getMyQuizAttempts } from '../api/backendApi';
 import { describeBackendError } from '../api/errors';
 import { readDeckCache, writeDeckCache } from '../storage/deckCache';
 import { Deck, QuizAttempt } from '../types';
@@ -132,8 +132,8 @@ export function DecksProvider({ children }: PropsWithChildren) {
     try {
       // Attempts are fetched alongside; if only they fail, the previous attempts are kept.
       const [fetched, attemptsResult] = await Promise.all([
-        getDecksByUser(forUser),
-        getQuizAttemptsByUser(forUser).then(
+        getMyDecks(),
+        getMyQuizAttempts().then(
           (value) => ({ ok: true as const, value }),
           (error: unknown) => ({ ok: false as const, error })
         ),

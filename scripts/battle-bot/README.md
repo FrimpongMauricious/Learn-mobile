@@ -75,8 +75,21 @@ it prints the results table (rank, name, score, correct). If the host cancels, i
 ## Accounts
 
 Bot *i* is `bot{i}@learn.dev`, username "Bot {Name}", with the fixed dev password in `bot.mjs`
-(`BOT_PASSWORD`). The bot logs in, and registers the account the first time (when login returns
-401). These are ordinary local test users; don't create them on a shared or production backend.
+(`BOT_PASSWORD`). Each bot logs in with `POST /api/auth/login`, and registers the account the first
+time with `POST /api/auth/register` (when login returns 401). It keeps the access and refresh tokens
+in memory only and sends `Authorization: Bearer <token>` on every call; when the 15-minute access
+token expires mid-battle it refreshes once and retries. These are ordinary local test users; don't
+create them on a shared or production backend.
+
+Sessions are reused between runs: each bot's latest refresh token is saved to
+`scripts/battle-bot/.sessions.json` (git-ignored, keyed by backend URL and bot email). On the next
+run the bot calls `POST /api/auth/refresh` with it, then `GET /api/users/me`, and only logs in when
+there's no saved token or the server refuses it. Because the backend rotates refresh tokens, the
+file is rewritten after every refresh. Delete the file to force fresh logins.
+
+The backend allows 10 login/register attempts per IP per 15 minutes; refreshes don't count. Only
+first runs (or runs after the saved tokens expire after 30 days) use logins, so the limit rarely
+matters now. If it's hit, the bot says so and exits; wait a few minutes.
 
 ## Type-check
 

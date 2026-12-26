@@ -13,8 +13,6 @@ export interface ScoredQuizAnswer extends QuizAnswer {
 }
 
 export interface QuizAttemptPayload {
-  /** UUID of the user — a string, never coerce with Number(). */
-  userId: string;
   /** UUID — a string, never coerce with Number(). */
   deckId: string;
   score: number;

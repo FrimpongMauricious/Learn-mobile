@@ -9,8 +9,13 @@ import { bulkCreateQuestions, createDeck } from '../api/backendApi';
 import { FRIENDLY_ERROR_MESSAGE } from '../api/interceptors';
 import {
   generateQuestions,
+  checkParserHealth,
   getParserClientError,
   isAiUnavailableError,
+  isParserUnreachableError,
+  PARSER_UNREACHABLE_MESSAGE,
+  isParserRateLimited,
+  PARSER_RATE_LIMIT_MESSAGE,
   parseFile,
 } from '../api/parserApi';
 import {
@@ -91,6 +96,7 @@ type UiState =
   | { phase: 'no_questions' }
   | { phase: 'ai_unavailable'; step: 'parsing' | 'generating' }
   | { phase: 'parse_rejected'; message: string }
+  | { phase: 'parser_unreachable' }
   | { phase: 'error'; step: StepName; message: string }
   | {
       phase: 'success';
@@ -269,6 +275,8 @@ export function UploadScreen({ navigation }: Props) {
       if (startIndex <= 0) {
         currentStep = 'parsing';
         setUiState({ phase: 'running', step: 'parsing' });
+        // Fail fast if the parser is down, instead of waiting out the long parse timeout.
+        await checkParserHealth();
         parsedFileRef.current = await parseFile(pickedFile as PickedFile);
       }
 
@@ -294,7 +302,6 @@ export function UploadScreen({ navigation }: Props) {
           subject: subject.trim(),
           level: level as Level,
           sourceFileRef: (pickedFile as PickedFile).name,
-          ownerId: userId as string,
           // Stored so the deck's questions can be regenerated later.
           parsedContent: JSON.stringify(parsedFileRef.current),
         });
@@ -308,7 +315,7 @@ export function UploadScreen({ navigation }: Props) {
         const payload: QuestionBulkCreatePayload = {
           questions: generated.questions.map(toQuestionCreatePayload),
         };
-        questionsRef.current = await bulkCreateQuestions(deck.id, userId as string, payload);
+        questionsRef.current = await bulkCreateQuestions(deck.id, payload);
       }
 
       const generated = generatedRef.current as GenerateQuestionsResponse;
@@ -323,6 +330,10 @@ export function UploadScreen({ navigation }: Props) {
         contentNotice: contentLimitedNotice(generated, targetCountRef.current),
       });
     } catch (err) {
+      if (isParserUnreachableError(err)) {
+        setUiState({ phase: 'parser_unreachable' });
+        return;
+      }
       // Checked first, so an AI_UNAVAILABLE body is never shown as a "couldn't read this file" rejection.
       if (isAiUnavailableError(err)) {
         if (currentStep === 'parsing' || currentStep === 'generating') {
@@ -331,6 +342,10 @@ export function UploadScreen({ navigation }: Props) {
         }
         // Only parser steps can return this; anywhere else it gets the usual 5xx message.
         setUiState({ phase: 'error', step: currentStep, message: FRIENDLY_ERROR_MESSAGE });
+        return;
+      }
+      if (isParserRateLimited(err)) {
+        setUiState({ phase: 'error', step: currentStep, message: PARSER_RATE_LIMIT_MESSAGE });
         return;
       }
       // The parser rejected this file (4xx): show its reason; Retry goes back to the form to pick another file.
@@ -383,6 +398,11 @@ export function UploadScreen({ navigation }: Props) {
 
   if (uiState.phase === 'parse_rejected') {
     return errorScreen(uiState.message, resetToForm);
+  }
+
+  if (uiState.phase === 'parser_unreachable') {
+    // Retry starts again at the health check and the parse.
+    return errorScreen(PARSER_UNREACHABLE_MESSAGE, () => runFlow('parsing'));
   }
 
   if (uiState.phase === 'ai_unavailable') {

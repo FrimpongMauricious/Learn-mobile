@@ -2,7 +2,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { BrandMark, Button, ErrorBanner, TextField } from '../components';
+import { BrandMark, Button, ErrorBanner, InfoBanner, TextField } from '../components';
 import { useAuth } from '../context/AuthContext';
 import { AuthStackParamList } from '../navigation/types';
 import { Palette } from '../theme/colors';
@@ -13,7 +13,7 @@ import { useThemedStyles } from '../theme/useThemedStyles';
 type Props = NativeStackScreenProps<AuthStackParamList, 'Login'>;
 
 export function LoginScreen({ navigation }: Props) {
-  const { login } = useAuth();
+  const { login, sessionNotice } = useAuth();
   const styles = useThemedStyles(makeAuthStyles);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -58,6 +58,7 @@ export function LoginScreen({ navigation }: Props) {
           />
 
           {!!error && <ErrorBanner variant="inline" message={error} />}
+          {!error && !!sessionNotice && <InfoBanner message={sessionNotice} />}
 
           <Button
             title="Log in"

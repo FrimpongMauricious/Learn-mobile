@@ -16,3 +16,14 @@ export interface RegisterPayload {
   username: string;
   password: string;
 }
+
+/** POST /api/auth/refresh: a new access token (15 min) and a new, rotated refresh token (30 days). */
+export interface TokenPairResponse {
+  accessToken: string;
+  refreshToken: string;
+}
+
+/** POST /api/auth/login and /api/auth/register. */
+export interface AuthResponse extends TokenPairResponse {
+  user: User;
+}

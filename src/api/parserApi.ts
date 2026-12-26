@@ -10,6 +10,14 @@ import { getBaseUrl } from './config';
 import { attachInterceptors } from './interceptors';
 
 const AI_UNAVAILABLE_STATUS = 503;
+const RATE_LIMITED_STATUS = 429;
+
+export const PARSER_RATE_LIMIT_MESSAGE = "You've generated a lot of questions this hour. Try again later.";
+
+/** True when the parser refused the request because of its hourly limit (HTTP 429). */
+export function isParserRateLimited(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === RATE_LIMITED_STATUS;
+}
 const AI_UNAVAILABLE_CODE = 'AI_UNAVAILABLE';
 
 function isAiUnavailableResponse(error: AxiosError): boolean {
@@ -49,14 +57,45 @@ export function isAiUnavailableError(error: unknown): boolean {
 
 const PARSER_URL = getBaseUrl('parser');
 
+const HEALTH_TIMEOUT_MS = 5_000;
 const PARSE_TIMEOUT_MS = 120_000;
 const GENERATE_QUESTIONS_TIMEOUT_MS = 180_000;
 
 const parserClient = attachInterceptors(
   axios.create({ baseURL: PARSER_URL, timeout: PARSE_TIMEOUT_MS }),
   'parser',
-  { passThroughServerError: isAiUnavailableResponse }
+  { passThroughServerError: isAiUnavailableResponse, auth: {} }
 );
+
+export const PARSER_UNREACHABLE_MESSAGE = "Can't reach the question service right now. Please try again in a moment.";
+
+/** The parser didn't answer GET /health in time (or answered with an error). */
+export class ParserUnreachableError extends Error {
+  constructor() {
+    super(PARSER_UNREACHABLE_MESSAGE);
+    this.name = 'ParserUnreachableError';
+  }
+}
+
+export function isParserUnreachableError(error: unknown): error is ParserUnreachableError {
+  return error instanceof ParserUnreachableError;
+}
+
+/**
+ * A quick GET /health (5 s) before the long parse/generate calls, so an unreachable parser fails
+ * fast instead of after their 2–3 minute timeouts. Throws ParserUnreachableError on any failure.
+ * A bare request: no auth header or session refresh is needed for a health check.
+ */
+export async function checkParserHealth(): Promise<void> {
+  try {
+    await axios.get(`${PARSER_URL}/health`, { timeout: HEALTH_TIMEOUT_MS });
+  } catch (err) {
+    if (__DEV__) {
+      console.log('[parser] health check failed', err instanceof Error ? err.message : '');
+    }
+    throw new ParserUnreachableError();
+  }
+}
 
 export async function parseFile(file: PickedFile): Promise<ParsedSlideFile> {
   const formData = new FormData();

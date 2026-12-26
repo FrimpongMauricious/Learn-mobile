@@ -95,7 +95,7 @@ export async function ensureFirebaseSignIn(userId: string): Promise<void> {
     const sentAt = Date.now();
     let token: string;
     try {
-      const response = await getFirebaseToken(userId);
+      const response = await getFirebaseToken();
       recordServerTime(response.serverTime, sentAt, Date.now());
       token = response.token;
     } catch (err) {

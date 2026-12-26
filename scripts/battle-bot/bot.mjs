@@ -9,7 +9,7 @@
  * Uses only the public values the app itself uses (learn-mobile/.env); no secrets.
  */
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -133,7 +133,7 @@ function firebaseConfig(env) {
 /** True if anything answers HTTP at this base URL within 2.5 s. @param {string} base */
 async function reachable(base) {
   try {
-    await fetch(`${base}/api/users/00000000-0000-0000-0000-000000000000`, { signal: AbortSignal.timeout(2500) });
+    await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(2500) });
     return true;
   } catch {
     return false;
@@ -169,19 +169,24 @@ let BACKEND = '';
 /**
  * @param {string} method
  * @param {string} path
- * @param {{ body?: unknown, userId?: string }} [options]
+ * @param {{ body?: unknown, token?: string }} [options] token: the access token, sent as a Bearer header
  * @returns {Promise<any>}
  */
-async function api(method, path, { body, userId } = {}) {
+async function api(method, path, { body, token } = {}) {
   const url = new URL(BACKEND + path);
-  if (userId) {
-    url.searchParams.set('userId', userId);
+  /** @type {Record<string, string>} */
+  const headers = {};
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
   }
   let res;
   try {
     res = await fetch(url, {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(15000),
     });
@@ -201,6 +206,55 @@ async function api(method, path, { body, userId } = {}) {
     throw new ApiError(res.status, typeof message === 'string' ? message : JSON.stringify(message));
   }
   return data;
+}
+
+// ---- saved sessions ------------------------------------------------------------------------------
+
+/**
+ * Each bot's latest refresh token, so the next run refreshes instead of logging in again (logins are
+ * rate-limited per IP). Keyed by backend URL and bot email. Git-ignored; holds dev bot tokens only.
+ */
+const SESSIONS_PATH = resolve(here, '.sessions.json');
+
+/** @type {Record<string, string> | null} */
+let savedSessions = null;
+
+/** @returns {Record<string, string>} */
+function loadSessions() {
+  if (savedSessions === null) {
+    try {
+      const parsed = JSON.parse(readFileSync(SESSIONS_PATH, 'utf8'));
+      savedSessions = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      savedSessions = {};
+    }
+  }
+  return /** @type {Record<string, string>} */ (savedSessions);
+}
+
+/** @param {string} email */
+const sessionKey = (email) => `${BACKEND} ${email}`;
+
+/** @param {string} email @returns {string | null} */
+function savedRefreshToken(email) {
+  const token = loadSessions()[sessionKey(email)];
+  return typeof token === 'string' && token ? token : null;
+}
+
+/** Saves (or with null, forgets) a bot's refresh token. @param {string} email @param {string | null} token */
+function saveRefreshToken(email, token) {
+  const sessions = loadSessions();
+  if (token) {
+    sessions[sessionKey(email)] = token;
+  } else {
+    delete sessions[sessionKey(email)];
+  }
+  try {
+    // Synchronous, so bots refreshing at the same moment never interleave partial writes.
+    writeFileSync(SESSIONS_PATH, `${JSON.stringify(sessions, null, 2)}\n`, { mode: 0o600 });
+  } catch (err) {
+    console.log(`(could not save ${SESSIONS_PATH}: ${/** @type {Error} */ (err).message})`);
+  }
 }
 
 // ---- helpers -----------------------------------------------------------------------------------------
@@ -239,6 +293,8 @@ class Bot {
     this.app = initializeApp(config, `bot-${index}`);
     this.db = getDatabase(this.app);
     /** @type {string} */ this.userId = '';
+    /** @type {string} */ this.accessToken = '';
+    /** @type {string} */ this.refreshToken = '';
     /** @type {string | null} */ this.battleId = null;
     this.clockOffset = 0;
     /** @type {string | null} */ this.lastPhase = null;
@@ -258,25 +314,83 @@ class Bot {
     return Date.now() + this.clockOffset;
   }
 
+  /**
+   * Reuses the saved session when there is one (refresh, then /api/users/me); otherwise logs in,
+   * registering the bot account the first time.
+   */
   async login() {
-    let user;
+    const saved = savedRefreshToken(this.email);
+    if (saved) {
+      try {
+        this.refreshToken = saved;
+        await this.refresh();
+        const me = await api('GET', '/api/users/me', { token: this.accessToken });
+        this.userId = me.id;
+        this.log('reused saved session');
+        return;
+      } catch (err) {
+        // Backend unreachable or erroring: keep the saved token for next time and stop here.
+        if (!(err instanceof ApiError) || err.status === 0 || err.status >= 500) {
+          throw err;
+        }
+        this.log(`saved session not usable (${reason(err)}); logging in`);
+        this.refreshToken = '';
+        this.accessToken = '';
+        saveRefreshToken(this.email, null);
+      }
+    }
+
+    /** @type {{ accessToken: string, refreshToken: string, user: { id: string } }} */
+    let auth;
     try {
-      user = await api('POST', '/api/users/login', { body: { email: this.email, password: BOT_PASSWORD } });
+      auth = await api('POST', '/api/auth/login', { body: { email: this.email, password: BOT_PASSWORD } });
     } catch (err) {
+      if (err instanceof ApiError && err.status === 429) {
+        return fail('The backend is rate-limiting logins from this machine (10 per 15 minutes). Wait and try again.');
+      }
       if (!(err instanceof ApiError) || err.status !== 401) {
         throw err;
       }
-      user = await api('POST', '/api/users', {
+      auth = await api('POST', '/api/auth/register', {
         body: { email: this.email, username: this.username, password: BOT_PASSWORD },
       });
       this.log(`registered ${this.email}`);
     }
-    this.userId = user.id;
+    this.userId = auth.user.id;
+    this.accessToken = auth.accessToken;
+    this.refreshToken = auth.refreshToken;
+    saveRefreshToken(this.email, auth.refreshToken);
+  }
+
+  /** Swaps the refresh token for a new pair; the backend rotates it, so the new one is saved at once. */
+  async refresh() {
+    const pair = await api('POST', '/api/auth/refresh', { body: { refreshToken: this.refreshToken } });
+    this.accessToken = pair.accessToken;
+    this.refreshToken = pair.refreshToken;
+    saveRefreshToken(this.email, pair.refreshToken);
+  }
+
+  /**
+   * An authenticated call. Access tokens last 15 minutes: on a 401, refresh once (the backend
+   * rotates the refresh token) and retry.
+   * @param {string} method @param {string} path @param {{ body?: unknown }} [options]
+   * @returns {Promise<any>}
+   */
+  async call(method, path, { body } = {}) {
+    try {
+      return await api(method, path, { body, token: this.accessToken });
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.status !== 401 || !this.refreshToken) {
+        throw err;
+      }
+      await this.refresh();
+      return api(method, path, { body, token: this.accessToken });
+    }
   }
 
   async signInToFirebase() {
     const sentAt = Date.now();
-    const { token, serverTime } = await api('GET', '/api/firebase/token', { userId: this.userId });
+    const { token, serverTime } = await this.call('GET', '/api/firebase/token');
     const receivedAt = Date.now();
     this.clockOffset = serverTime - receivedAt + (receivedAt - sentAt) / 2;
     await signInWithCustomToken(getAuth(this.app), token);
@@ -284,7 +398,7 @@ class Bot {
 
   /** @param {string} code */
   async join(code) {
-    const info = await api('POST', '/api/battles/join', { userId: this.userId, body: { code } });
+    const info = await this.call('POST', '/api/battles/join', { body: { code } });
     this.battleId = info.battleId;
     this.log(`joined ${info.joinCode} (${info.deckTitle}, ${info.questionCount} questions, ${info.secondsPerQuestion}s each)`);
     return info;
@@ -296,16 +410,15 @@ class Bot {
       return deckId;
     }
     /** @type {{ id: string, title: string, questionCount?: number }[]} */
-    const decks = await api('GET', `/api/decks/user/${this.userId}`, { userId: this.userId });
+    const decks = await this.call('GET', '/api/decks/mine');
     const existing = decks.find((d) => d.title === DEMO_DECK_TITLE && (d.questionCount ?? 0) >= 3);
     if (existing) {
       return existing.id;
     }
-    const deck = await api('POST', '/api/decks', {
-      body: { title: DEMO_DECK_TITLE, subject: 'CPU Scheduling', level: 'TERTIARY', sourceFileRef: 'battle-bot', ownerId: this.userId },
+    const deck = await this.call('POST', '/api/decks', {
+      body: { title: DEMO_DECK_TITLE, subject: 'CPU Scheduling', level: 'TERTIARY', sourceFileRef: 'battle-bot' },
     });
-    await api('POST', `/api/decks/${deck.id}/questions/bulk`, {
-      userId: this.userId,
+    await this.call('POST', `/api/decks/${deck.id}/questions/bulk`, {
       body: {
         questions: SAMPLE_QUESTIONS.map(([questionText, options, correctAnswer, difficulty]) => ({
           questionText, options, correctAnswer, difficulty, topicTag: 'scheduling',
@@ -322,14 +435,14 @@ class Bot {
     const settings = {};
     if (this.opts.questions !== null) settings.questionCount = this.opts.questions;
     if (this.opts.seconds !== null) settings.secondsPerQuestion = this.opts.seconds;
-    const info = await api('POST', '/api/battles', { userId: this.userId, body: { deckId, ...settings } });
+    const info = await this.call('POST', '/api/battles', { body: { deckId, ...settings } });
     this.battleId = info.battleId;
     return info;
   }
 
   async start() {
     try {
-      await api('POST', `/api/battles/${this.battleId}/start`, { userId: this.userId });
+      await this.call('POST', `/api/battles/${this.battleId}/start`);
       this.log('started the battle');
     } catch (err) {
       this.log(`couldn't start: ${reason(err)}`);
@@ -427,8 +540,7 @@ class Bot {
       this.answerTimer = null;
       if (this.ended) return;
       try {
-        await api('POST', `/api/battles/${this.battleId}/answer`, {
-          userId: this.userId,
+        await this.call('POST', `/api/battles/${this.battleId}/answer`, {
           body: { questionIndex: index, option },
         });
         this.answers.set(index, { option, intent });
@@ -462,7 +574,7 @@ class Bot {
     this.unsubscribers = [];
     if (leave && this.battleId && this.userId) {
       try {
-        await api('POST', `/api/battles/${this.battleId}/leave`, { userId: this.userId });
+        await this.call('POST', `/api/battles/${this.battleId}/leave`);
         this.log('left the battle');
       } catch (err) {
         this.log(`leave: ${reason(err)}`);
@@ -484,7 +596,7 @@ async function printResults(bot) {
   // Results are saved just after meta says finished: retry briefly.
   for (let attempt = 0; attempt < 6; attempt++) {
     try {
-      const results = await api('GET', `/api/battles/${bot.battleId}/results`, { userId: bot.userId });
+      const results = await bot.call('GET', `/api/battles/${bot.battleId}/results`);
       console.log(`\nFinal results — ${results.deckTitle} (${results.questionCount} questions)`);
       console.table(
         results.ranking.map((/** @type {any} */ r) => ({

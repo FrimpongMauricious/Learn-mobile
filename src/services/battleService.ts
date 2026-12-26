@@ -468,7 +468,7 @@ async function loadResults(s: Session) {
       return;
     }
     try {
-      const results = await getBattleResults(s.battleId, s.userId);
+      const results = await getBattleResults(s.battleId);
       if (session !== s) {
         return;
       }
@@ -723,7 +723,7 @@ function applySnapshot(s: Session, data: BattleSnapshotResponse) {
 
 async function refreshSnapshot(s: Session): Promise<BattleSnapshotResponse> {
   const sentAt = Date.now();
-  const data = await getBattleSnapshot(s.battleId, s.userId);
+  const data = await getBattleSnapshot(s.battleId);
   recordServerTime(data.serverTime, sentAt, Date.now());
   if (session === s) {
     applySnapshot(s, data);
@@ -815,7 +815,7 @@ async function runStart() {
     return;
   }
   try {
-    await startBattle(s.battleId, s.userId);
+    await startBattle(s.battleId);
   } catch (err) {
     showNotice(describeBattleError(err));
   }
@@ -828,7 +828,7 @@ async function runUpdateSettings(settings: BattleSettings) {
   }
   try {
     const next = clampBattleSettings(settings, s.meta.deckQuestionCount);
-    await updateBattleSettings(s.battleId, s.userId, next);
+    await updateBattleSettings(s.battleId, next);
     // RTDB meta updates everyone's lobby, including ours.
   } catch (err) {
     showNotice(describeBattleError(err));
@@ -853,7 +853,7 @@ async function runAnswer(optionIndex: number) {
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      await answerBattleQuestion(s.battleId, s.userId, questionIndex, option);
+      await answerBattleQuestion(s.battleId, questionIndex, option);
       answer.status = 'sent';
       emit();
       return;
@@ -883,7 +883,7 @@ async function runLeave() {
   const over = !!s.summary || status === 'finished' || status === 'cancelled' || s.lost;
   endLocally(s);
   if (!over) {
-    leaveBattle(s.battleId, s.userId).catch((err) => {
+    leaveBattle(s.battleId).catch((err) => {
       if (__DEV__) {
         console.log('[battle] leave failed', errorStatus(err) ?? (err as Error)?.message);
       }
@@ -925,14 +925,14 @@ export const realBattleService: BattleService = {
       settings ?? DEFAULT_BATTLE_SETTINGS,
       deck.questionCount ?? DEFAULT_BATTLE_SETTINGS.questionCount
     );
-    const info = await createBattleRequest(me.userId, { deckId: deck.id, ...chosen });
+    const info = await createBattleRequest({ deckId: deck.id, ...chosen });
     await enterBattle(info.battleId, me.userId, info.deckId ?? deck.id);
     return info.battleId;
   },
 
   joinBattle: async (code, me) => {
     await ensureFirebaseSignIn(me.userId);
-    const info = await joinBattleRequest(me.userId, code.trim().toUpperCase());
+    const info = await joinBattleRequest(code.trim().toUpperCase());
     await enterBattle(info.battleId, me.userId, info.deckId ?? null);
     return info.battleId;
   },
@@ -953,7 +953,7 @@ export const realBattleService: BattleService = {
     let data: BattleSnapshotResponse;
     try {
       const sentAt = Date.now();
-      data = await getBattleSnapshot(saved.battleId, me.userId);
+      data = await getBattleSnapshot(saved.battleId);
       recordServerTime(data.serverTime, sentAt, Date.now());
     } catch (err) {
       const status = errorStatus(err);
