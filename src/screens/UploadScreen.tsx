@@ -56,13 +56,28 @@ import {
 
 type Props = BottomTabScreenProps<AppTabParamList, 'Upload'>;
 
+const LEGACY_PPT_MIME = 'application/vnd.ms-powerpoint';
+const LEGACY_DOC_MIME = 'application/msword';
+
 const ACCEPTED_MIME_TYPES = [
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'image/png',
   'image/jpeg',
+  // Older Office formats: selectable only so we can explain how to convert them (they're never uploaded).
+  LEGACY_PPT_MIME,
+  LEGACY_DOC_MIME,
 ];
+
+const LEGACY_OFFICE_MESSAGE =
+  'This is an older Office format. Open it in PowerPoint/Word (or Google Slides/Docs) and save it as .pptx or .docx, then upload that.';
+
+/** True for .ppt / .doc (the parser only reads .pptx / .docx), by extension or MIME type. */
+function isLegacyOfficeFile(name: string, mimeType: string | null | undefined): boolean {
+  const ext = name.split('.').pop()?.toLowerCase() ?? '';
+  return ext === 'ppt' || ext === 'doc' || mimeType === LEGACY_PPT_MIME || mimeType === LEGACY_DOC_MIME;
+}
 
 const STEPS = ['parsing', 'generating', 'creating_deck', 'saving_questions'] as const;
 type StepName = (typeof STEPS)[number];
@@ -244,6 +259,12 @@ export function UploadScreen({ navigation }: Props) {
           size: asset.size,
           mimeType: asset.mimeType,
         });
+      }
+
+      if (isLegacyOfficeFile(asset.name, asset.mimeType)) {
+        setPickedFile(null);
+        setPickerError(LEGACY_OFFICE_MESSAGE);
+        return;
       }
 
       setPickedFile({
