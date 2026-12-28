@@ -29,6 +29,14 @@ const META_MAX_RETRIES = 8;
 /** Answers land this long before the deadline at the latest (the server allows 300 ms grace). */
 const DEADLINE_MARGIN_MS = 600;
 
+/**
+ * Correct answers by question text, only when a bot legitimately knows them: in --host mode the
+ * hosting bot owns the deck and reads its questions (GET /api/decks/{id}/questions is owner-only).
+ * When joining someone else's battle it stays null and every bot just guesses.
+ * @type {Map<string, string> | null}
+ */
+let answerKey = null;
+
 // ---- arguments -----------------------------------------------------------------------------------
 
 const USAGE = `Usage:
@@ -313,7 +321,10 @@ class Bot {
     this.clockOffset = 0;
     /** @type {string | null} */ this.lastPhase = null;
     /** @type {(() => void)[]} */ this.unsubscribers = [];
-    /** @type {Map<number, { option: string, intent: boolean }>} */ this.answers = new Map();
+    /** @type {Map<number, { option: string, options: string[], how: 'aimed right' | 'aimed wrong' | 'guessed' }>} */
+    this.answers = new Map();
+    /** Log the full request/response of this bot's first answer only. */
+    this.loggedAnswerBody = false;
     /** @type {ReturnType<typeof setTimeout> | null} */ this.answerTimer = null;
     /** @type {(status: string, bot: Bot) => void} */ this.onEnd = () => undefined;
     this.ended = false;
@@ -537,6 +548,29 @@ class Bot {
     }
   }
 
+  /**
+   * Host mode: read the answers of the deck this bot owns, for --accuracy aiming.
+   * @param {string} deckId
+   * @returns {Promise<Map<string, string> | null>}
+   */
+  async loadAnswerKey(deckId) {
+    try {
+      /** @type {{ questionText: string, correctAnswer: string, options: string[] }[]} */
+      const questions = await this.call('GET', `/api/decks/${deckId}/questions`);
+      const notInOptions = questions.filter((q) => !q.options.includes(q.correctAnswer));
+      if (notInOptions.length > 0) {
+        this.log(
+          `warning: ${notInOptions.length} question(s) in this deck have a correct answer that isn't one of ` +
+            `their options, so nobody can score on them (e.g. "${notInOptions[0].questionText}")`
+        );
+      }
+      return new Map(questions.map((q) => [q.questionText, q.correctAnswer]));
+    } catch (err) {
+      this.log(`can't read the deck's answers (${reason(err)}); bots will guess`);
+      return null;
+    }
+  }
+
   /** @param {number} index @param {number} startedAt @param {number} endsAt */
   async planAnswer(index, startedAt, endsAt) {
     const question = (await get(ref(this.db, `battles/${this.battleId}/questions/${index}`))).val();
@@ -547,19 +581,37 @@ class Bot {
     const wantMs = randomBetween(this.opts.min, this.opts.max) * 1000;
     const latest = endsAt - this.serverNow() - DEADLINE_MARGIN_MS;
     const delay = Math.max(0, Math.min(wantMs, latest));
-    // No way to see the answer before the reveal: pick at random, remember the intent.
-    const intent = Math.random() < this.opts.accuracy;
-    const option = question.options[Math.floor(Math.random() * question.options.length)];
+    /** @type {string[]} */
+    const options = question.options;
+    const pickFrom = (/** @type {string[]} */ list) => list[Math.floor(Math.random() * list.length)];
+    // Aim only when the answer is really known (host mode, own deck); otherwise it's a plain guess.
+    const correct = answerKey?.get(question.text);
+    /** @type {'aimed right' | 'aimed wrong' | 'guessed'} */
+    let how = 'guessed';
+    let option = pickFrom(options);
+    if (correct !== undefined && options.includes(correct)) {
+      const wrong = options.filter((o) => o !== correct);
+      if (Math.random() < this.opts.accuracy || wrong.length === 0) {
+        how = 'aimed right';
+        option = correct;
+      } else {
+        how = 'aimed wrong';
+        option = pickFrom(wrong);
+      }
+    }
     this.answerTimer = setTimeout(async () => {
       this.answerTimer = null;
       if (this.ended) return;
       try {
-        await this.call('POST', `/api/battles/${this.battleId}/answer`, {
-          body: { questionIndex: index, option },
-        });
-        this.answers.set(index, { option, intent });
+        const body = { questionIndex: index, option };
+        const response = await this.call('POST', `/api/battles/${this.battleId}/answer`, { body });
+        if (!this.loggedAnswerBody) {
+          this.loggedAnswerBody = true;
+          this.log(`answer request ${JSON.stringify(body)} -> response ${JSON.stringify(response)}`);
+        }
+        this.answers.set(index, { option, options, how });
         const after = ((this.serverNow() - startedAt) / 1000).toFixed(1);
-        this.log(`Q${index + 1} answered '${option}' after ${after}s`);
+        this.log(`Q${index + 1} answered '${option}' (${how}) after ${after}s`);
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
           this.log(`Q${index + 1} answer refused (409): ${err.message}`);
@@ -572,12 +624,27 @@ class Bot {
 
   /** @param {number} index */
   async reportReveal(index) {
-    const me = (await get(ref(this.db, `battles/${this.battleId}/players/${this.userId}`))).val();
+    const base = `battles/${this.battleId}`;
+    const [meSnap, revealSnap] = await Promise.all([
+      get(ref(this.db, `${base}/players/${this.userId}`)),
+      get(ref(this.db, `${base}/reveal/${index}`)),
+    ]);
+    const me = meSnap.val();
+    /** @type {string | undefined} */
+    const correctAnswer = revealSnap.val()?.correctAnswer;
     const answer = this.answers.get(index);
     if (!me) return;
-    const intent = answer ? (answer.intent ? ' (aimed right)' : ' (aimed wrong)') : '';
+    const how = answer ? ` (${answer.how})` : '';
     const result = !answer || me.lastAnswerMs == null ? 'no answer' : me.lastCorrect ? `correct +${me.lastPoints}` : 'wrong';
-    this.log(`reveal Q${index + 1}: ${result}${intent}, rank ${me.rank}, score ${me.score}`);
+    this.log(`reveal Q${index + 1}: ${result}${how}, rank ${me.rank}, score ${me.score}`);
+    this.log(`  chose ${JSON.stringify(answer?.option ?? null)}, correct ${JSON.stringify(correctAnswer ?? null)}`);
+    if (answer && correctAnswer !== undefined) {
+      if (!answer.options.includes(correctAnswer)) {
+        this.log('  PROBLEM: the correct answer is not one of the published options; nobody can score on this question');
+      } else if ((answer.option === correctAnswer) !== !!me.lastCorrect && me.lastAnswerMs != null) {
+        this.log('  PROBLEM: marking disagrees with the reveal (chosen option vs correctAnswer)');
+      }
+    }
   }
 
   /** Stop listening; optionally tell the backend we left. @param {{ leave: boolean }} options */
@@ -699,6 +766,7 @@ async function main() {
   if (opts.host) {
     const host = bots[0];
     const deckId = await host.ensureDeck(opts.deckId);
+    answerKey = await host.loadAnswerKey(deckId);
     const info = await host.create(deckId);
     code = info.joinCode;
     console.log(`\n  Join code: ${code}   (${info.deckTitle}, ${info.questionCount} questions, ${info.secondsPerQuestion}s each)\n`);

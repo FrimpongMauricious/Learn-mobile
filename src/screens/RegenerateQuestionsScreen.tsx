@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -28,7 +29,7 @@ import { typography } from '../theme/typography';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { levelLabel, questionsLabel } from '../utils/format';
 import { GenerateQuestionsResponse, ParsedSlideFile } from '../types';
-import { contentLimitedNotice, toQuestionCreatePayload } from '../utils/questionConversion';
+import { contentLimitedNotice, usableQuestionPayloads } from '../utils/questionConversion';
 import {
   DEFAULT_QUESTION_COUNT,
   MAX_QUESTION_COUNT,
@@ -92,6 +93,8 @@ type UiState =
   | { phase: 'no_questions' }
   | { phase: 'ai_unavailable' }
   | { phase: 'parser_unreachable' }
+  /** PUT /questions returned 400: the backend kept the deck's old questions. */
+  | { phase: 'save_rejected' }
   | { phase: 'error'; step: StepName; message: string }
   | { phase: 'success'; totalQuestions: number; contentNotice: string | null };
 
@@ -172,9 +175,14 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
       currentStep = 'saving';
       setUiState({ phase: 'running', step: currentStep });
       const generated = generatedRef.current as GenerateQuestionsResponse;
-      const saved = await replaceDeckQuestions(deck.id, {
-        questions: generated.questions.map(toQuestionCreatePayload),
-      });
+      // Drop questions the backend would reject (answer not exactly one of the options, etc.).
+      const usable = usableQuestionPayloads(generated.questions);
+      if (usable.length === 0) {
+        // Nothing usable to save: keep the deck's old questions.
+        setUiState({ phase: 'no_questions' });
+        return;
+      }
+      const saved = await replaceDeckQuestions(deck.id, { questions: usable });
 
       // Update the cached Library list now; it also refreshes in the background.
       updateDeck(deck.id, { questionCount: saved.length });
@@ -222,6 +230,13 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
 
   if (uiState.phase === 'no_questions') {
     return errorScreen("Couldn't generate new questions from this content.", () => setUiState({ phase: 'form' }));
+  }
+
+  if (uiState.phase === 'save_rejected') {
+    // Retry generates a new set (the same set would be rejected again).
+    return errorScreen("The new questions couldn't be saved. Your old questions are unchanged.", () =>
+      runFlow('generating')
+    );
   }
 
   if (uiState.phase === 'parser_unreachable') {
@@ -294,6 +309,9 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
 }
 
 function describeFailure(step: StepName, err: unknown): UiState {
+  if (step === 'saving' && axios.isAxiosError(err) && err.response?.status === 400) {
+    return { phase: 'save_rejected' };
+  }
   if (isParserUnreachableError(err)) {
     return { phase: 'parser_unreachable' };
   }

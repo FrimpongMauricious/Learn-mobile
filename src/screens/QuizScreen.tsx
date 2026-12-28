@@ -193,7 +193,8 @@ export function QuizScreen({ route, navigation }: Props) {
                   : 'faded';
             return (
               <Pressable
-                key={option}
+                // Position + text: older decks may repeat an option, so text alone isn't a unique key.
+                key={`${index}-${option}`}
                 onPress={() => handleSelectOption(option)}
                 disabled={isAnswered}
                 style={({ pressed }) => [

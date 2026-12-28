@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { bulkCreateQuestions, createDeck } from '../api/backendApi';
+import { bulkCreateQuestions, createDeck, deleteDeck } from '../api/backendApi';
 import { FRIENDLY_ERROR_MESSAGE } from '../api/interceptors';
 import {
   generateQuestions,
@@ -47,8 +47,9 @@ import {
   PickedFile,
   Question,
   QuestionBulkCreatePayload,
+  QuestionCreatePayload,
 } from '../types';
-import { contentLimitedNotice, toQuestionCreatePayload } from '../utils/questionConversion';
+import { contentLimitedNotice, usableQuestionPayloads } from '../utils/questionConversion';
 import {
   DEFAULT_QUESTION_COUNT,
   parseQuestionCount,
@@ -113,6 +114,10 @@ type UiState =
   /** notice: shown instead of the step label, e.g. while the parser wakes up. */
   | { phase: 'running'; step: StepName; notice?: string }
   | { phase: 'no_questions' }
+  /** The parser's questions all failed the backend's rules (answer must be one of the options, etc.). */
+  | { phase: 'no_usable_questions' }
+  /** The bulk save failed; the just-created deck was deleted again. */
+  | { phase: 'save_failed' }
   | { phase: 'ai_unavailable'; step: 'parsing' | 'generating' }
   | { phase: 'parse_rejected'; message: string }
   | { phase: 'parser_unreachable' }
@@ -188,6 +193,8 @@ export function UploadScreen({ navigation }: Props) {
   const generatedRef = useRef<GenerateQuestionsResponse | null>(null);
   const deckRef = useRef<Deck | null>(null);
   const questionsRef = useRef<Question[] | null>(null);
+  /** The generated questions that pass the backend's rules, ready to save. */
+  const payloadsRef = useRef<QuestionCreatePayload[] | null>(null);
   // Fixed when Generate is pressed, so Retry of any step uses the same count.
   const targetCountRef = useRef<number>(DEFAULT_QUESTION_COUNT);
 
@@ -329,6 +336,13 @@ export function UploadScreen({ navigation }: Props) {
           return;
         }
         generatedRef.current = generated;
+        // Drop questions the backend would reject (answer not exactly one of the options, etc.).
+        const usable = usableQuestionPayloads(generated.questions);
+        if (usable.length === 0) {
+          setUiState({ phase: 'no_usable_questions' });
+          return;
+        }
+        payloadsRef.current = usable;
       }
 
       if (startIndex <= 2) {
@@ -347,12 +361,23 @@ export function UploadScreen({ navigation }: Props) {
       if (startIndex <= 3) {
         currentStep = 'saving_questions';
         setUiState({ phase: 'running', step: 'saving_questions' });
-        const generated = generatedRef.current as GenerateQuestionsResponse;
         const deck = deckRef.current as Deck;
         const payload: QuestionBulkCreatePayload = {
-          questions: generated.questions.map(toQuestionCreatePayload),
+          questions: payloadsRef.current as QuestionCreatePayload[],
         };
-        questionsRef.current = await bulkCreateQuestions(deck.id, payload);
+        try {
+          questionsRef.current = await bulkCreateQuestions(deck.id, payload);
+        } catch (saveErr) {
+          if (__DEV__) {
+            const message = saveErr instanceof Error ? saveErr.message : '';
+            console.log('[Upload] saving questions failed; deleting the new deck', message);
+          }
+          // Don't leave an empty deck behind; Retry creates it again.
+          await deleteDeck(deck.id).catch(() => undefined);
+          deckRef.current = null;
+          setUiState({ phase: 'save_failed' });
+          return;
+        }
       }
 
       const generated = generatedRef.current as GenerateQuestionsResponse;
@@ -361,7 +386,7 @@ export function UploadScreen({ navigation }: Props) {
       upsertDeck({ ...(deckRef.current as Deck), questionCount: savedQuestions.length });
       setUiState({
         phase: 'success',
-        totalQuestions: generated.total_questions_generated,
+        totalQuestions: savedQuestions.length,
         deck: deckRef.current as Deck,
         questions: questionsRef.current as Question[],
         contentNotice: contentLimitedNotice(generated, targetCountRef.current),
@@ -413,6 +438,7 @@ export function UploadScreen({ navigation }: Props) {
     generatedRef.current = null;
     deckRef.current = null;
     questionsRef.current = null;
+    payloadsRef.current = null;
     runFlow('parsing');
   };
 
@@ -425,6 +451,19 @@ export function UploadScreen({ navigation }: Props) {
       <ErrorBanner message={message} onRetry={onRetry} />
     </SafeAreaView>
   );
+
+  if (uiState.phase === 'no_usable_questions') {
+    // Retry generates again from the file already read.
+    return errorScreen(
+      "We couldn't make usable questions from this file. Try again or use a different file.",
+      () => runFlow('generating')
+    );
+  }
+
+  if (uiState.phase === 'save_failed') {
+    // The deck was deleted again: Retry creates it and saves the same questions.
+    return errorScreen('Saving the questions failed. Please try again.', () => runFlow('creating_deck'));
+  }
 
   if (uiState.phase === 'no_questions') {
     return errorScreen(

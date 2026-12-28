@@ -56,14 +56,16 @@ own account won't work with `--host <deckId>` (403).
 | Option | Default | Meaning |
 |---|---|---|
 | `--bots N` | 1 | Bot players, 1–5 (Ama, Kojo, Esi, Yaw, Akosua). With `--host`, Bot Ama is one of them. |
-| `--accuracy P` | 0.6 | The chance a bot "aims" for the right answer (see below). |
+| `--accuracy P` | 0.6 | Host mode only: the chance a bot picks the right answer (see below). |
 | `--min S` / `--max S` | 2 / 10 | Seconds a bot waits before answering, random per question, never past the deadline. |
 | `--questions N` / `--seconds S` | backend defaults (10 / 15) | Host mode only: the battle's settings. |
 | `--backend URL` | from `.env` | Use this backend instead. |
 
-The bot can't see the correct answer before the reveal, so it picks an option at random. It still
-logs whether it "aimed right", but real accuracy is about 25% with 4 options, whatever `--accuracy`
-says.
+**When the bots know the answers.** In `--host` mode the hosting bot owns the deck, so it reads the
+deck's questions (`GET /api/decks/{id}/questions`, owner-only) and the bots aim: right with
+probability `--accuracy`, otherwise a wrong option. They log "aimed right" or "aimed wrong". When
+joining your battle they can't see the answers (your deck is yours), so each pick is a random
+guess, logged as "guessed"; about 25% are right with 4 options, and `--accuracy` has no effect.
 
 ## Output
 
@@ -71,9 +73,15 @@ One line per bot per phase, for example:
 
 ```
 [Bot Ama] joined K7QXM (CPU Scheduling, 10 questions, 15s each)
-[Bot Ama] Q3 answered 'Round Robin' after 4.2s
-[Bot Ama] reveal Q3: correct +812 (aimed right), rank 2, score 2104
+[Bot Ama] answer request {"questionIndex":0,"option":"FCFS"} -> response {...}
+[Bot Ama] Q3 answered 'Round Robin' (guessed) after 4.2s
+[Bot Ama] reveal Q3: correct +812 (guessed), rank 2, score 2104
+[Bot Ama]   chose "Round Robin", correct "Round Robin"
 ```
+
+Each bot logs its first answer's request and response bodies once. On every reveal it logs its
+choice next to `reveal/{i}.correctAnswer`, and prints a PROBLEM line if the correct answer isn't
+one of the published options, or if the marking disagrees with that comparison.
 
 409s from the server are logged with its reason, e.g. "Time is up for this question". At the end
 it prints the results table (rank, name, score, correct). If the host cancels, it says so and exits.

@@ -15,7 +15,7 @@ import { Palette } from '../../theme/colors';
 import { radius, screenPadding, spacing } from '../../theme/spacing';
 import { fonts, typography } from '../../theme/typography';
 import { useThemedStyles } from '../../theme/useThemedStyles';
-import { answerLayoutFor } from '../../utils/answerLayout';
+import { answerLayoutFor, gridRows } from '../../utils/answerLayout';
 import { useConfirmLeave, usePhaseRoute } from './battleNavigation';
 
 type Props = NativeStackScreenProps<BattleStackParamList, 'BattleQuestion'>;
@@ -95,9 +95,10 @@ export function BattleQuestionScreen({ navigation, route }: Props) {
     return index === myAnswer ? 'selected' : 'faded';
   };
 
-  // 2×2 only when every option is short; otherwise full-width rows, so no option is ever cut off.
+  // Two columns only when every option is short; otherwise full-width rows, so no option is ever
+  // cut off. Works for 2–6 options: rows of two, an odd last option stays half width.
   const layout = answerLayoutFor(question.options);
-  const rows = [question.options.slice(0, 2), question.options.slice(2, 4)];
+  const rows = layout === 'grid' ? gridRows(question.options) : question.options.map((option) => [option]);
 
   let status: React.ReactNode = null;
   if (closed && myAnswer === null) {
@@ -142,7 +143,7 @@ export function BattleQuestionScreen({ navigation, route }: Props) {
         <Text style={styles.question}>{question.text}</Text>
 
         <View style={styles.grid}>
-          {(layout === 'grid' ? rows : question.options.map((option) => [option])).map((row, r) => (
+          {rows.map((row, r) => (
             <View key={r} style={layout === 'grid' ? styles.gridRow : undefined}>
               {row.map((option, c) => {
                 const index = layout === 'grid' ? r * 2 + c : r;
@@ -163,6 +164,8 @@ export function BattleQuestionScreen({ navigation, route }: Props) {
                   />
                 );
               })}
+              {/* Keeps a lone last option at half width, aligned with the column above. */}
+              {layout === 'grid' && row.length === 1 && <View style={styles.gridSpacer} />}
             </View>
           ))}
         </View>
@@ -236,6 +239,9 @@ const makeStyles = (colors: Palette) =>
     gridRow: {
       flexDirection: 'row',
       gap: spacing.md,
+    },
+    gridSpacer: {
+      flex: 1,
     },
     statusCard: {
       flexDirection: 'row',

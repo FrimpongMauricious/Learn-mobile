@@ -150,8 +150,8 @@ export const fixedColors = {
   /** Soft decorative circles on the dark card (lime and violet, low opacity). */
   darkCardCircleLime: 'rgba(200,241,105,0.18)',
   darkCardCircleViolet: 'rgba(156,140,255,0.28)',
-  /** Battle answer letter squares: A violet, B teal, C amber, D coral (text is tintInk). */
-  answerTints: ['#9C8CFF', '#5EE0B5', '#FFC560', '#FF9C8F'] as readonly string[],
+  /** Battle answer letter squares: A violet, B teal, C amber, D coral, E sky, F pink (text is tintInk). */
+  answerTints: ['#9C8CFF', '#5EE0B5', '#FFC560', '#FF9C8F', '#7FD3FF', '#F2A7DD'] as readonly string[],
   /** The winner's crown on the battle podium (amber, both modes). */
   crown: '#FFC560',
   /** Podium confetti: lime, violet, teal, amber, coral. */

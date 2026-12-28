@@ -10,7 +10,8 @@ import { AnswerLayout, optionFontSize, optionLineHeight } from '../../utils/answ
 
 export type AnswerTileState = 'default' | 'selected' | 'faded' | 'correct' | 'wrong';
 
-const LETTERS = ['A', 'B', 'C', 'D'];
+/** Questions have 2–6 options. */
+const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
 interface AnswerTileProps {
   index: number;
@@ -20,7 +21,7 @@ interface AnswerTileProps {
   onPress: () => void;
   /** A short line under the answer, e.g. "Answer not sent". */
   note?: string;
-  /** 'grid' = one cell of the 2×2 grid; 'list' = a full-width row (letter left, text wrapping right). */
+  /** 'grid' = one cell of the two-column grid; 'list' = a full-width row (letter left, text wrapping right). */
   layout?: AnswerLayout;
 }
 
