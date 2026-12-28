@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import * as DocumentPicker from 'expo-document-picker';
-import React, { useEffect, useRef, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -10,6 +11,8 @@ import { FRIENDLY_ERROR_MESSAGE } from '../api/interceptors';
 import {
   generateQuestions,
   checkParserHealth,
+  PARSER_WAKING_MESSAGE,
+  wakeParser,
   getParserClientError,
   isAiUnavailableError,
   isParserUnreachableError,
@@ -107,7 +110,8 @@ const QUESTION_COUNT_STORAGE_KEY = 'upload.questionCount';
 
 type UiState =
   | { phase: 'form' }
-  | { phase: 'running'; step: StepName }
+  /** notice: shown instead of the step label, e.g. while the parser wakes up. */
+  | { phase: 'running'; step: StepName; notice?: string }
   | { phase: 'no_questions' }
   | { phase: 'ai_unavailable'; step: 'parsing' | 'generating' }
   | { phase: 'parse_rejected'; message: string }
@@ -169,6 +173,13 @@ export function UploadScreen({ navigation }: Props) {
   const [level, setLevel] = useState<Level | null>(null);
   const [uiState, setUiState] = useState<UiState>({ phase: 'form' });
   const [pickerError, setPickerError] = useState<string | null>(null);
+
+  // The deployed parser sleeps when idle: start waking it as soon as Upload opens (no await, errors ignored).
+  useFocusEffect(
+    useCallback(() => {
+      wakeParser();
+    }, [])
+  );
   const [questionCount, setQuestionCount] = useState<QuestionCountValue>(
     questionCountValueFor(DEFAULT_QUESTION_COUNT)
   );
@@ -288,6 +299,10 @@ export function UploadScreen({ navigation }: Props) {
     setUiState({ phase: 'form' });
   };
 
+  /** While the health check waits on a sleeping parser: show the "waking up" notice instead of the step label. */
+  const showWakingNotice = (step: StepName) =>
+    setUiState((s) => (s.phase === 'running' && s.step === step ? { ...s, notice: PARSER_WAKING_MESSAGE } : s));
+
   const runFlow = async (resumeFrom: StepName) => {
     const startIndex = STEPS.indexOf(resumeFrom);
     let currentStep: StepName = resumeFrom;
@@ -296,8 +311,9 @@ export function UploadScreen({ navigation }: Props) {
       if (startIndex <= 0) {
         currentStep = 'parsing';
         setUiState({ phase: 'running', step: 'parsing' });
-        // Fail fast if the parser is down, instead of waiting out the long parse timeout.
-        await checkParserHealth();
+        // The parser may be asleep (free tier): wait up to 75 s for it, with a notice after 3 s.
+        await checkParserHealth({ onSlow: () => showWakingNotice('parsing') });
+        setUiState({ phase: 'running', step: 'parsing' });
         parsedFileRef.current = await parseFile(pickedFile as PickedFile);
       }
 
@@ -401,7 +417,7 @@ export function UploadScreen({ navigation }: Props) {
   };
 
   if (uiState.phase === 'running') {
-    return <LoadingOverlay message={getStepLabel(uiState.step, targetCountRef.current)} />;
+    return <LoadingOverlay message={uiState.notice ?? getStepLabel(uiState.step, targetCountRef.current)} />;
   }
 
   const errorScreen = (message: string, onRetry: () => void) => (

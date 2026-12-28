@@ -1,15 +1,21 @@
 import Constants from 'expo-constants';
 
 /**
- * API base URLs.
+ * API base URLs, chosen by EXPO_PUBLIC_API_MODE:
  *
- * In development (__DEV__), the dev machine's LAN address is taken from the
- * Expo dev server's hostUri (e.g. "192.168.1.23:8081"), so the URLs follow the
- * machine when the network changes. If hostUri is missing or isn't a LAN
- * address (e.g. a *.exp.direct tunnel), the EXPO_PUBLIC_* values are used.
- *
- * In production builds, only the EXPO_PUBLIC_* values are used.
+ * - "remote" (default): always EXPO_PUBLIC_BACKEND_URL and EXPO_PUBLIC_PARSER_URL (the deployed
+ *   servers). The LAN auto-detect is never used.
+ * - "local": in development (__DEV__), the dev machine's LAN address is taken from the Expo dev
+ *   server's hostUri (e.g. "192.168.1.23:8081"), so the URLs follow the machine when the network
+ *   changes. If hostUri is missing or isn't a LAN address (e.g. a *.exp.direct tunnel), the
+ *   EXPO_PUBLIC_* values are used. Production builds use only the EXPO_PUBLIC_* values.
  */
+
+type ApiMode = 'remote' | 'local';
+
+/** Anything other than "local" (including unset) means remote. */
+export const API_MODE: ApiMode =
+  process.env.EXPO_PUBLIC_API_MODE?.trim().toLowerCase() === 'local' ? 'local' : 'remote';
 
 type ServiceName = 'backend' | 'parser';
 
@@ -54,13 +60,13 @@ function detectDevHost(): string | null {
   return isLanHost(host) ? host : null;
 }
 
-const devHost = __DEV__ ? detectDevHost() : null;
+const devHost = __DEV__ && API_MODE === 'local' ? detectDevHost() : null;
 
 function resolveBaseUrl(service: ServiceName): string | null {
   if (devHost) {
     return `http://${devHost}:${DEV_PORTS[service]}`;
   }
-  return ENV_URLS[service] || null;
+  return ENV_URLS[service]?.trim().replace(/\/+$/, '') || null;
 }
 
 const resolvedUrls: Record<ServiceName, string | null> = {
@@ -70,7 +76,7 @@ const resolvedUrls: Record<ServiceName, string | null> = {
 
 if (__DEV__) {
   console.log(
-    `[api] backend=${resolvedUrls.backend ?? '<missing>'} parser=${resolvedUrls.parser ?? '<missing>'}`
+    `[api] mode=${API_MODE} backend=${resolvedUrls.backend ?? '<missing>'} parser=${resolvedUrls.parser ?? '<missing>'}`
   );
 }
 
@@ -82,6 +88,12 @@ export function getBaseUrl(service: ServiceName): string {
   }
   const envVar = ENV_VAR_NAMES[service];
   const example = `http://192.168.1.23:${DEV_PORTS[service]}`;
+  if (API_MODE === 'remote') {
+    throw new Error(
+      `Missing ${envVar}. EXPO_PUBLIC_API_MODE is remote (the default), so it must be set in .env ` +
+        `to the deployed server's URL — see .env.example.`
+    );
+  }
   if (__DEV__) {
     throw new Error(
       `Couldn't detect your dev machine's LAN IP from Expo (hostUri=` +

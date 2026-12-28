@@ -5,9 +5,17 @@ user: it logs in through the backend, signs in to Firebase with a custom token, 
 keeps `players/{uid}/connected` up to date, reads the battle from the Realtime Database and
 answers through `POST /api/battles/{id}/answer`, exactly like the app.
 
-It reads `EXPO_PUBLIC_BACKEND_URL` and the `EXPO_PUBLIC_FIREBASE_*` values from `learn-mobile/.env`.
-These are the same public values the app ships with; the bot needs no secrets. If the backend
-URL in `.env` isn't reachable from your PC, it falls back to `http://localhost:8080`.
+It reads `EXPO_PUBLIC_API_MODE`, `EXPO_PUBLIC_BACKEND_URL` and the `EXPO_PUBLIC_FIREBASE_*` values
+from `learn-mobile/.env`. These are the same public values the app ships with; the bot needs no
+secrets.
+
+- **remote** (the default, like the app): the bot uses `EXPO_PUBLIC_BACKEND_URL` as-is, with no
+  localhost fallback. A sleeping free-tier backend can take about a minute to wake; the bot waits
+  up to 75 s for `/api/health` before starting.
+- **local**: if the backend URL in `.env` isn't reachable from your PC, it falls back to
+  `http://localhost:8080`.
+
+`--backend URL` overrides both.
 
 ## Before you start
 

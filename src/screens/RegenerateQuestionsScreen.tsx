@@ -7,6 +7,7 @@ import { describeBackendError } from '../api/errors';
 import { FRIENDLY_ERROR_MESSAGE } from '../api/interceptors';
 import {
   checkParserHealth,
+  PARSER_WAKING_MESSAGE,
   generateQuestions,
   getParserClientError,
   isAiUnavailableError,
@@ -86,7 +87,8 @@ function parseStoredContent(raw: string): ParsedSlideFile {
 
 type UiState =
   | { phase: 'form' }
-  | { phase: 'running'; step: StepName }
+  /** notice: shown instead of the step label, e.g. while the parser wakes up. */
+  | { phase: 'running'; step: StepName; notice?: string }
   | { phase: 'no_questions' }
   | { phase: 'ai_unavailable' }
   | { phase: 'parser_unreachable' }
@@ -122,6 +124,10 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
 
   const targetCount = resolveQuestionCount(questionCount);
 
+  /** While the health check waits on a sleeping parser: show the "waking up" notice instead of the step label. */
+  const showWakingNotice = (step: StepName) =>
+    setUiState((s) => (s.phase === 'running' && s.step === step ? { ...s, notice: PARSER_WAKING_MESSAGE } : s));
+
   const runFlow = async (resumeFrom: StepName) => {
     if (inFlightRef.current || userId === null) {
       return;
@@ -147,8 +153,9 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
       if (startIndex <= 2) {
         currentStep = 'generating';
         setUiState({ phase: 'running', step: currentStep });
-        // Fail fast if the parser is down, instead of waiting out the long generate timeout.
-        await checkParserHealth();
+        // The parser may be asleep (free tier): wait up to 75 s for it, with a notice after 3 s.
+        await checkParserHealth({ onSlow: () => showWakingNotice('generating') });
+        setUiState({ phase: 'running', step: currentStep });
         const generated = await generateQuestions(
           parsedRef.current as ParsedSlideFile,
           targetCountRef.current,
@@ -195,7 +202,7 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
   };
 
   if (uiState.phase === 'running') {
-    return <LoadingOverlay message={getStepLabel(uiState.step, targetCountRef.current)} />;
+    return <LoadingOverlay message={uiState.notice ?? getStepLabel(uiState.step, targetCountRef.current)} />;
   }
 
   const errorScreen = (message: string, onRetry: () => void) => (

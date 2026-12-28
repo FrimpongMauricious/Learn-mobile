@@ -130,10 +130,10 @@ function firebaseConfig(env) {
   return config;
 }
 
-/** True if anything answers HTTP at this base URL within 2.5 s. @param {string} base */
-async function reachable(base) {
+/** True if anything answers HTTP at this base URL in time. @param {string} base @param {number} [timeoutMs] */
+async function reachable(base, timeoutMs = 2500) {
   try {
-    await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(2500) });
+    await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(timeoutMs) });
     return true;
   } catch {
     return false;
@@ -142,6 +142,20 @@ async function reachable(base) {
 
 /** @param {Record<string, string | undefined>} env @param {string | null} override */
 async function pickBackend(env, override) {
+  // Same switch as the app: remote (default) uses EXPO_PUBLIC_BACKEND_URL as-is, no localhost fallback.
+  const remote = (env.EXPO_PUBLIC_API_MODE ?? '').trim().toLowerCase() !== 'local';
+  if (remote && !override) {
+    const url = (env.EXPO_PUBLIC_BACKEND_URL ?? '').trim().replace(/\/+$/, '');
+    if (!url) {
+      return fail('EXPO_PUBLIC_API_MODE is remote but EXPO_PUBLIC_BACKEND_URL is not set in .env.');
+    }
+    // A sleeping free-tier server can take about a minute to wake: wait for it once, up to 75 s.
+    console.log(`Backend (remote): ${url}`);
+    const slow = setTimeout(() => console.log('(waking up the backend… this can take up to a minute)'), 3000);
+    const up = await reachable(url, 75_000);
+    clearTimeout(slow);
+    return up ? url : fail(`The backend at ${url} didn't answer within 75 s. Try again in a moment.`);
+  }
   const candidates = [override, env.EXPO_PUBLIC_BACKEND_URL, 'http://localhost:8080']
     .filter((u) => !!u)
     .map((u) => /** @type {string} */ (u).replace(/\/+$/, ''));

@@ -77,42 +77,66 @@ export function firebaseDb(): Database {
 
 let signingIn: { userId: string; promise: Promise<void> } | null = null;
 
+/** Fetches a fresh custom token for the signed-in backend user and signs in with it. */
+async function signInWithFreshToken(): Promise<void> {
+  const sentAt = Date.now();
+  let token: string;
+  try {
+    const response = await getFirebaseToken();
+    recordServerTime(response.serverTime, sentAt, Date.now());
+    token = response.token;
+  } catch (err) {
+    // 503 "Battles are not configured" keeps its own message; anything else is a failed sign-in.
+    if (axios.isAxiosError(err) && err.response?.status === 503) {
+      throw err;
+    }
+    throw new Error(BATTLE_CONNECT_ERROR);
+  }
+  try {
+    await signInWithCustomToken(firebaseAuth(), token);
+  } catch (err) {
+    if (__DEV__) {
+      console.log('[firebase] sign-in failed', err instanceof Error ? err.message : '');
+    }
+    throw new Error(BATTLE_CONNECT_ERROR);
+  }
+}
+
 /**
  * Signs in to Firebase as this backend user (the custom token's uid is the user id), unless
- * already signed in as them. Concurrent calls share one sign-in. Also updates the server clock.
- * Throws Error(BATTLE_CONNECT_ERROR) on failure, except a 503 from the token endpoint, which is
- * rethrown so the caller can tell "Battles are not configured" apart.
+ * already signed in as them, and checks that auth.currentUser.uid really is that id: if it isn't,
+ * signs out, fetches a fresh token and signs in once more. Waits for the ID token, so RTDB
+ * listeners attached afterwards are evaluated as this user. Concurrent calls share one sign-in.
+ * Also updates the server clock. Throws Error(BATTLE_CONNECT_ERROR) on failure, except a 503 from
+ * the token endpoint, which is rethrown so the caller can tell "Battles are not configured" apart.
  */
 export async function ensureFirebaseSignIn(userId: string): Promise<void> {
-  const current = firebaseAuth().currentUser;
-  if (current?.uid === userId) {
+  const authInstance = firebaseAuth();
+  if (authInstance.currentUser?.uid === userId) {
     return;
   }
   if (signingIn?.userId === userId) {
     return signingIn.promise;
   }
   const promise = (async () => {
-    const sentAt = Date.now();
-    let token: string;
-    try {
-      const response = await getFirebaseToken();
-      recordServerTime(response.serverTime, sentAt, Date.now());
-      token = response.token;
-    } catch (err) {
-      // 503 "Battles are not configured" keeps its own message; anything else is a failed sign-in.
-      if (axios.isAxiosError(err) && err.response?.status === 503) {
-        throw err;
-      }
-      throw new Error(BATTLE_CONNECT_ERROR);
+    // Signed in as someone else (e.g. a previous account on this device): start clean.
+    if (authInstance.currentUser) {
+      await signOut(authInstance).catch(() => undefined);
     }
-    try {
-      await signInWithCustomToken(firebaseAuth(), token);
-    } catch (err) {
+    await signInWithFreshToken();
+    if (authInstance.currentUser?.uid !== userId) {
       if (__DEV__) {
-        console.log('[firebase] sign-in failed', err);
+        console.log('[firebase] signed in as the wrong uid; signing in again with a fresh token');
       }
+      await signOut(authInstance).catch(() => undefined);
+      await signInWithFreshToken();
+    }
+    const user = authInstance.currentUser;
+    if (user?.uid !== userId) {
       throw new Error(BATTLE_CONNECT_ERROR);
     }
+    // RTDB picks up the new credentials from the ID token: make sure it exists before listening.
+    await user.getIdToken().catch(() => undefined);
   })();
   signingIn = { userId, promise };
   try {

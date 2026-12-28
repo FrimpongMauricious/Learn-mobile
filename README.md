@@ -22,9 +22,31 @@ npx expo start
 
 Scan the QR code with **Expo Go** on your Android device.
 
-### API base URLs (auto-detected in development)
+### API base URLs: remote or local
 
-In development the app works out the API URLs by itself. Expo Go already knows your dev
+`EXPO_PUBLIC_API_MODE` in `.env` picks the servers:
+
+- **remote** (the default): the deployed servers, always from `.env`. The LAN auto-detect below is
+  never used.
+
+  ```
+  EXPO_PUBLIC_API_MODE=remote
+  EXPO_PUBLIC_BACKEND_URL=https://learn-backend-r63z.onrender.com
+  EXPO_PUBLIC_PARSER_URL=https://learn-parser.onrender.com
+  ```
+
+  The deployed parser sleeps when idle and takes up to about a minute to wake. Upload starts
+  waking it as soon as the tab opens. Before parsing (and before Regenerate's generate step) the
+  app waits up to 75 s for its `/health`, showing "Waking up the question service…" after 3 s.
+
+- **local**: your own servers on your dev PC, auto-detected as described below.
+
+Metro logs the mode and URLs once at startup, e.g.
+`[api] mode=remote backend=https://learn-backend-r63z.onrender.com parser=https://learn-parser.onrender.com`.
+
+#### Local mode (auto-detected in development)
+
+With `EXPO_PUBLIC_API_MODE=local`, the app works out the API URLs by itself in development. Expo Go already knows your dev
 machine's LAN address, because that's where it loads the app from (Expo's `hostUri`, e.g.
 `192.168.1.23:8081`). The app takes that host, drops the port and uses:
 
@@ -35,16 +57,16 @@ So when your network changes, just restart `npx expo start` and rescan; there's 
 Metro logs the URLs it picked once at startup:
 
 ```
-[api] backend=http://192.168.1.23:8080 parser=http://192.168.1.23:8000
+[api] mode=local backend=http://192.168.1.23:8080 parser=http://192.168.1.23:8000
 ```
 
 Auto-detection is used only when the host is a private LAN IPv4 address (`10.x.x.x`,
 `172.16.x.x`–`172.31.x.x`, `192.168.x.x`) or a local hostname such as `my-pc` or `my-pc.local`.
 Otherwise the app falls back to the `EXPO_PUBLIC_*` values in `.env`.
 
-### When you still need `.env`
+#### When local mode still needs the URLs in `.env`
 
-`.env` is now only needed for:
+In local mode the URLs in `.env` are only used for:
 
 - **Production builds** — they always use `EXPO_PUBLIC_*` and fail at startup if either is missing.
 - **Tunnel mode** (`npx expo start --tunnel`) — the host is then a `*.exp.direct` tunnel address,
@@ -59,6 +81,7 @@ cp .env.example .env
 and set both URLs (for local servers, use your machine's LAN IP, see below):
 
 ```
+EXPO_PUBLIC_API_MODE=local
 EXPO_PUBLIC_PARSER_URL=http://192.168.1.23:8000
 EXPO_PUBLIC_BACKEND_URL=http://192.168.1.23:8080
 ```

@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { AppState, NativeEventSubscription } from 'react-native';
 import { useSyncExternalStore } from 'react';
 import {
@@ -69,8 +70,15 @@ const QUESTION_REVEAL_MS = 1200;
 const MAX_PLAYERS = 6;
 /** After the last screen using a battle unmounts, wait this long before detaching (screens swap with replace). */
 const DETACH_GRACE_MS = 1500;
-/** RTDB access needs our player node, which the backend writes just after its transaction: retry a few times. */
-const ATTACH_RETRY_DELAYS_MS = [600, 1500, 3000];
+/**
+ * Right after creating or joining, RTDB can refuse our listeners (permission_denied) until our
+ * player node and Firebase credentials are in place. A refused listener is re-attached after these
+ * delays: with the first attempt, 5 tries in all. REST polling keeps the screens current meanwhile.
+ */
+const ATTACH_RETRY_DELAYS_MS = [500, 1000, 2000, 4000];
+/** While the RTDB listeners are down: how often to read the snapshot over REST. */
+const POLL_INTERVAL_MS = 2000;
+const LIVE_UPDATES_FAILED_MESSAGE = "Live updates aren't connecting. The battle may update slowly.";
 /** Results are written just after meta says finished: retry briefly before falling back to RTDB totals. */
 const RESULTS_RETRY_DELAYS_MS = [0, 800, 2000, 4000];
 
@@ -103,12 +111,17 @@ interface Session {
   notice: BattleNotice | null;
   /** True once we have meta and then lose the node or access to it. */
   lost: boolean;
-  /** An RTDB meta event has arrived since attaching (access works). */
-  rtdbReady: boolean;
   /** RTDB itself has delivered a non-null meta (a later null means the node was deleted). */
   rtdbMetaSeen: boolean;
   attachRetries: number;
   attachRetryTimer: ReturnType<typeof setTimeout> | null;
+  /** Bumped on every (re)connect and teardown of the RTDB listeners; stale callbacks compare it. */
+  rtdbGen: number;
+  /** Which RTDB parts work since the last (re)connect; all true → "listeners attached". */
+  rtdbHealthy: { meta: boolean; players: boolean; presence: boolean };
+  /** All retries failed: the user has been told, and polling carries on. */
+  rtdbGaveUp: boolean;
+  pollTimer: ReturnType<typeof setInterval> | null;
   /** Listeners attached (false after finish / cancel / leave, or while no screen shows it). */
   attached: boolean;
   unsubscribers: Unsubscribe[];
@@ -587,38 +600,138 @@ function onMeta(s: Session, meta: RtdbBattleMeta | null) {
   emit();
 }
 
-function listenerFailed(s: Session, what: string, err: Error) {
-  if (__DEV__) {
-    console.log(`[battle] ${what} listener cancelled`, err.message);
-  }
-  if (session !== s || !s.attached) {
-    return;
-  }
-  // Just joined: our player node may not be in RTDB yet, so access is denied for a moment.
-  if (!s.rtdbReady && s.attachRetries < ATTACH_RETRY_DELAYS_MS.length) {
-    const delay = ATTACH_RETRY_DELAYS_MS[s.attachRetries];
-    s.attachRetries += 1;
-    detachListeners(s, { presence: 'cancel' });
-    s.attachRetryTimer = setTimeout(() => {
-      s.attachRetryTimer = null;
-      if (session === s && !s.lost) {
-        attachListeners(s);
-      }
-    }, delay);
-    return;
-  }
-  // Read access is lost when we're no longer a player in this battle.
+/** We're no longer in this battle (removed, or it was deleted): stop and forget it. */
+function markLost(s: Session) {
   s.lost = true;
   detachListeners(s, { presence: 'cancel' });
   forgetBattle(s);
   emit();
 }
 
+/**
+ * An RTDB listener (or the presence write, or the Firebase sign-in) failed, usually with
+ * permission_denied just after create/join. While a battle screen is open: tear the RTDB side
+ * down, poll the snapshot over REST, and re-attach everything after 0.5 / 1 / 2 / 4 s. Only when
+ * every try has failed is the user told; polling then carries on as the fallback.
+ */
+function listenerFailed(s: Session, what: string, err: unknown) {
+  if (session !== s || !s.attached || s.lost) {
+    return;
+  }
+  if (s.attachRetryTimer) {
+    // Several listeners fail together: one retry covers them all.
+    return;
+  }
+  const reason = err instanceof Error ? err.message : String(err);
+  disconnectRtdb(s);
+  startPolling(s);
+
+  if (s.attachRetries >= ATTACH_RETRY_DELAYS_MS.length) {
+    if (!s.rtdbGaveUp) {
+      s.rtdbGaveUp = true;
+      if (__DEV__) {
+        console.log(`[battle] ${what} failed (${reason}); giving up on live updates, polling instead`);
+      }
+      showNotice(LIVE_UPDATES_FAILED_MESSAGE);
+    }
+    return;
+  }
+  const delay = ATTACH_RETRY_DELAYS_MS[s.attachRetries];
+  s.attachRetries += 1;
+  if (__DEV__) {
+    console.log(
+      `[battle] ${what} failed (${reason}); retry ${s.attachRetries}/${ATTACH_RETRY_DELAYS_MS.length} in ${delay} ms`
+    );
+  }
+  s.attachRetryTimer = setTimeout(() => {
+    s.attachRetryTimer = null;
+    if (session === s && s.attached && !s.lost) {
+      connectRtdb(s);
+    }
+  }, delay);
+}
+
+function markHealthy(s: Session, gen: number, part: keyof Session['rtdbHealthy']) {
+  if (s.rtdbGen !== gen || s.rtdbHealthy[part]) {
+    return;
+  }
+  s.rtdbHealthy[part] = true;
+  const { meta, players, presence } = s.rtdbHealthy;
+  if (meta && players && presence) {
+    if (__DEV__) {
+      console.log('[battle] listeners attached');
+    }
+    s.attachRetries = 0;
+    s.rtdbGaveUp = false;
+    stopPolling(s);
+  }
+}
+
+function startPolling(s: Session) {
+  if (s.pollTimer) {
+    return;
+  }
+  s.pollTimer = setInterval(() => {
+    if (session !== s || !s.attached || s.lost) {
+      stopPolling(s);
+      return;
+    }
+    refreshSnapshot(s).catch((err) => {
+      const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+      // No longer a player here, or the battle is gone.
+      if (status === 403 || status === 404) {
+        markLost(s);
+      }
+    });
+  }, POLL_INTERVAL_MS);
+}
+
+function stopPolling(s: Session) {
+  if (s.pollTimer) {
+    clearInterval(s.pollTimer);
+    s.pollTimer = null;
+  }
+}
+
+/** Starts listening while a battle screen is open (connectRtdb does the Firebase part). */
 function attachListeners(s: Session) {
   if (s.attached) {
     return;
   }
   s.attached = true;
+  s.attachRetries = 0;
+  s.rtdbGaveUp = false;
+
+  // Back from the background: re-read the snapshot (and the clock); listeners catch up themselves.
+  s.appStateSub = AppState.addEventListener('change', (state) => {
+    if (state === 'active' && session === s && s.attached) {
+      refreshSnapshot(s).catch(() => undefined);
+    }
+  });
+
+  connectRtdb(s);
+}
+
+/** Signs in to Firebase as this user (checking the uid), then attaches the RTDB listeners. */
+function connectRtdb(s: Session) {
+  disconnectRtdb(s);
+  const gen = s.rtdbGen;
+  s.rtdbHealthy = { meta: false, players: false, presence: false };
+  ensureFirebaseSignIn(s.userId).then(
+    () => {
+      if (session === s && s.attached && !s.lost && s.rtdbGen === gen) {
+        subscribeRtdb(s, gen);
+      }
+    },
+    (err) => {
+      if (s.rtdbGen === gen) {
+        listenerFailed(s, 'Firebase sign-in', err);
+      }
+    }
+  );
+}
+
+function subscribeRtdb(s: Session, gen: number) {
   const db = firebaseDb();
   const base = `battles/${s.battleId}`;
 
@@ -626,29 +739,30 @@ function attachListeners(s: Session) {
     onValue(
       ref(db, `${base}/meta`),
       (snap) => {
-        if (session !== s) {
+        if (session !== s || s.rtdbGen !== gen) {
           return;
         }
+        markHealthy(s, gen, 'meta');
         const meta = snap.val() as RtdbBattleMeta | null;
         if (!meta && !s.rtdbMetaSeen) {
           // The backend writes the node just after its transaction: wait for it.
           return;
         }
-        s.rtdbReady = true;
         s.rtdbMetaSeen = true;
         onMeta(s, meta);
       },
-      (err) => listenerFailed(s, 'meta', err)
+      (err) => listenerFailed(s, 'meta listener', err)
     ),
     onValue(
       ref(db, `${base}/players`),
       (snap) => {
-        if (session === s) {
+        if (session === s && s.rtdbGen === gen) {
+          markHealthy(s, gen, 'players');
           s.players = (snap.val() as Record<string, RtdbBattlePlayer> | null) ?? {};
           emit();
         }
       },
-      (err) => listenerFailed(s, 'players', err)
+      (err) => listenerFailed(s, 'players listener', err)
     )
   );
 
@@ -657,7 +771,7 @@ function attachListeners(s: Session) {
   s.presenceRef = presenceRef;
   s.unsubscribers.push(
     onValue(ref(db, '.info/connected'), (snap) => {
-      if (session !== s) {
+      if (session !== s || s.rtdbGen !== gen) {
         return;
       }
       if (snap.val() === true) {
@@ -666,7 +780,12 @@ function attachListeners(s: Session) {
         onDisconnect(presenceRef)
           .set(false)
           .then(() => set(presenceRef, true))
-          .catch((err) => __DEV__ && console.log('[battle] presence', err?.message));
+          .then(() => markHealthy(s, gen, 'presence'))
+          .catch((err) => {
+            if (s.rtdbGen === gen) {
+              listenerFailed(s, 'presence', err);
+            }
+          });
       } else if (s.everConnected) {
         s.connection = 'reconnecting';
       }
@@ -679,13 +798,19 @@ function attachListeners(s: Session) {
     s.questionIndex = null;
     watchQuestion(s, index);
   }
+}
 
-  // Back from the background: re-read the snapshot (and the clock); listeners catch up themselves.
-  s.appStateSub = AppState.addEventListener('change', (state) => {
-    if (state === 'active' && session === s && s.attached) {
-      refreshSnapshot(s).catch(() => undefined);
-    }
-  });
+/** Removes the RTDB listeners and the presence hook, but keeps the session attached. */
+function disconnectRtdb(s: Session) {
+  s.rtdbGen += 1;
+  s.unsubscribers.forEach((off) => off());
+  s.unsubscribers = [];
+  s.questionUnsubscribers.forEach((off) => off());
+  s.questionUnsubscribers = [];
+  if (s.presenceRef) {
+    onDisconnect(s.presenceRef).cancel().catch(() => undefined);
+    s.presenceRef = null;
+  }
 }
 
 function detachListeners(s: Session, options: { presence: 'cancel' | 'offline' }) {
@@ -693,6 +818,8 @@ function detachListeners(s: Session, options: { presence: 'cancel' | 'offline' }
     clearTimeout(s.attachRetryTimer);
     s.attachRetryTimer = null;
   }
+  stopPolling(s);
+  s.rtdbGen += 1;
   s.unsubscribers.forEach((off) => off());
   s.unsubscribers = [];
   s.questionUnsubscribers.forEach((off) => off());
@@ -749,10 +876,13 @@ function newSession(battleId: string, userId: string, deckId: string | null): Se
     everConnected: false,
     notice: null,
     lost: false,
-    rtdbReady: false,
     rtdbMetaSeen: false,
     attachRetries: 0,
     attachRetryTimer: null,
+    rtdbGen: 0,
+    rtdbHealthy: { meta: false, players: false, presence: false },
+    rtdbGaveUp: false,
+    pollTimer: null,
     attached: false,
     unsubscribers: [],
     questionUnsubscribers: [],

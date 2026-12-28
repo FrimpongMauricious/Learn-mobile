@@ -57,7 +57,6 @@ export function isAiUnavailableError(error: unknown): boolean {
 
 const PARSER_URL = getBaseUrl('parser');
 
-const HEALTH_TIMEOUT_MS = 5_000;
 const PARSE_TIMEOUT_MS = 120_000;
 const GENERATE_QUESTIONS_TIMEOUT_MS = 180_000;
 
@@ -81,20 +80,60 @@ export function isParserUnreachableError(error: unknown): error is ParserUnreach
   return error instanceof ParserUnreachableError;
 }
 
+/** How long the health check waits for a sleeping parser (free tier) to wake up. */
+const HEALTH_WAKE_LIMIT_MS = 75_000;
+/** After this long, tell the user the service is waking up. */
+const HEALTH_SLOW_NOTICE_MS = 3_000;
+/** Pause between health attempts when the parser answers with an error while it boots. */
+const HEALTH_RETRY_PAUSE_MS = 2_000;
+
+export const PARSER_WAKING_MESSAGE = 'Waking up the question service… the first upload can take up to a minute.';
+
+/** One GET /health. A bare request: no auth header or session refresh for a health check. */
+function pingHealth(timeoutMs: number) {
+  return axios.get(`${PARSER_URL}/health`, { timeout: timeoutMs });
+}
+
 /**
- * A quick GET /health (5 s) before the long parse/generate calls, so an unreachable parser fails
- * fast instead of after their 2–3 minute timeouts. Throws ParserUnreachableError on any failure.
- * A bare request: no auth header or session refresh is needed for a health check.
+ * Checks the parser is up before the long parse/generate calls. The deployed parser sleeps when
+ * idle and can take up to about a minute to wake, so this keeps trying for up to 75 s; onSlow runs
+ * once if it takes longer than 3 s (to show the "waking up" notice). Throws ParserUnreachableError
+ * if the parser still isn't answering after 75 s.
  */
-export async function checkParserHealth(): Promise<void> {
+export async function checkParserHealth(options: { onSlow?: () => void } = {}): Promise<void> {
+  const deadline = Date.now() + HEALTH_WAKE_LIMIT_MS;
+  const slowTimer = options.onSlow ? setTimeout(options.onSlow, HEALTH_SLOW_NOTICE_MS) : null;
   try {
-    await axios.get(`${PARSER_URL}/health`, { timeout: HEALTH_TIMEOUT_MS });
-  } catch (err) {
-    if (__DEV__) {
-      console.log('[parser] health check failed', err instanceof Error ? err.message : '');
+    for (;;) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new ParserUnreachableError();
+      }
+      try {
+        await pingHealth(remaining);
+        return;
+      } catch (err) {
+        if (__DEV__) {
+          console.log('[parser] health check failed', err instanceof Error ? err.message : '');
+        }
+        // While it boots the host may answer 502/503 at once: wait a moment and try again.
+        const pause = Math.min(HEALTH_RETRY_PAUSE_MS, deadline - Date.now());
+        if (pause <= 0) {
+          throw new ParserUnreachableError();
+        }
+        await new Promise((resolve) => setTimeout(resolve, pause));
+      }
     }
-    throw new ParserUnreachableError();
+  } finally {
+    if (slowTimer) {
+      clearTimeout(slowTimer);
+    }
   }
+}
+
+/** Starts waking the parser in the background (e.g. when Upload opens). Never throws. */
+export function wakeParser(): void {
+  pingHealth(HEALTH_WAKE_LIMIT_MS).catch(() => undefined);
 }
 
 export async function parseFile(file: PickedFile): Promise<ParsedSlideFile> {
