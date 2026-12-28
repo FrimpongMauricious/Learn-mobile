@@ -15,6 +15,7 @@ import { radius, screenPadding, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { AnswersByQuestionId, Question } from '../types';
+import { arrangeOptions } from '../utils/optionOrder';
 import { summarizeQuiz } from '../utils/quizScoring';
 
 type Props = NativeStackScreenProps<LibraryStackParamList, 'Quiz'>;
@@ -52,9 +53,11 @@ export function QuizScreen({ route, navigation }: Props) {
   const submitLockRef = useRef(false);
   const answeredRef = useRef(new Set<string>());
 
-  // Every attempt (including a Retake, which mounts a new Quiz screen) starts empty and reshuffled.
+  // Every attempt (including a Retake, which mounts a new Quiz screen) starts empty and reshuffled:
+  // question order and each question's options, once. Kept in state, so the order holds while the
+  // attempt runs (also after backgrounding) and is what the results and review receive.
   useEffect(() => {
-    setOrderedQuestions(shuffle(questions));
+    setOrderedQuestions(shuffle(questions).map((q) => ({ ...q, options: arrangeOptions(q.options) })));
     setCurrentIndex(0);
     setAnswers({});
     setIsTransitioning(false);
