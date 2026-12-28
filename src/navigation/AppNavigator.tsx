@@ -10,11 +10,12 @@ import {
 } from '@react-navigation/native';
 import { createNativeStackNavigator, NativeStackNavigationOptions } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LoadingOverlay } from '../components';
+import { LoadingOverlay, Toast } from '../components';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { useUploadJob } from '../context/UploadJobContext';
 import { BATTLE_MOCK, battleService } from '../hooks/useBattle';
 import { readActiveBattle } from '../services/activeBattle';
 import { DeckDetailScreen } from '../screens/DeckDetailScreen';
@@ -35,6 +36,7 @@ import {
   BattleReviewScreen,
   BattleRoundScreen,
 } from '../screens/battle';
+import { radius, spacing } from '../theme/spacing';
 import { fonts } from '../theme/typography';
 import {
   AppTabParamList,
@@ -132,9 +134,52 @@ function BattleNavigator() {
   );
 }
 
+/** Tab bar height above the bottom inset. */
+const TAB_BAR_HEIGHT = 84;
+
+/** Small lime dot on the Upload tab icon while a quiz is being made. */
+function RunningDot() {
+  const { colors } = useTheme();
+  return <View style={[dotStyles.dot, { backgroundColor: colors.ring, borderColor: colors.tabBg }]} />;
+}
+
+const dotStyles = StyleSheet.create({
+  dot: {
+    position: 'absolute',
+    top: -2,
+    right: -4,
+    width: 12,
+    height: 12,
+    borderRadius: radius.pill,
+    borderWidth: 2,
+  },
+});
+
+/** "Your quiz is ready" with Open, when an upload finishes while the user is on another tab. */
+function UploadReadyToast() {
+  const { readyToastVisible, hideReadyToast } = useUploadJob();
+  const insets = useSafeAreaInsets();
+  return (
+    <Toast
+      message={readyToastVisible ? 'Your quiz is ready' : null}
+      bottomOffset={TAB_BAR_HEIGHT + insets.bottom + spacing.md}
+      action={{
+        label: 'Open',
+        onPress: () => {
+          hideReadyToast();
+          if (navigationRef.isReady()) {
+            navigationRef.navigate('Upload');
+          }
+        },
+      }}
+    />
+  );
+}
+
 function AppTabNavigator() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const { isRunning: uploadRunning } = useUploadJob();
 
   return (
     <Tab.Navigator
@@ -146,7 +191,7 @@ function AppTabNavigator() {
           backgroundColor: colors.tabBg,
           borderTopColor: colors.tabBorder,
           borderTopWidth: 1,
-          height: 84 + insets.bottom,
+          height: TAB_BAR_HEIGHT + insets.bottom,
           paddingTop: 10,
           paddingBottom: insets.bottom + 10,
           elevation: 0,
@@ -156,13 +201,22 @@ function AppTabNavigator() {
         tabBarLabelStyle: { fontFamily: fonts.semibold, fontSize: 12, marginTop: 4 },
         tabBarIcon: ({ focused, color }) => {
           const icons = TAB_ICONS[route.name];
-          return <Ionicons name={focused ? icons.active : icons.inactive} size={26} color={color} />;
+          return (
+            <View>
+              <Ionicons name={focused ? icons.active : icons.inactive} size={26} color={color} />
+              {route.name === 'Upload' && uploadRunning && <RunningDot />}
+            </View>
+          );
         },
       })}
     >
       <Tab.Screen name="LibraryTab" component={LibraryNavigator} options={{ title: 'Library' }} />
       <Tab.Screen name="Battle" component={BattleNavigator} />
-      <Tab.Screen name="Upload" component={UploadScreen} />
+      <Tab.Screen
+        name="Upload"
+        component={UploadScreen}
+        options={{ tabBarAccessibilityLabel: uploadRunning ? 'Upload, quiz in progress' : 'Upload' }}
+      />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
   );
@@ -227,7 +281,14 @@ export function AppNavigator() {
 
   return (
     <NavigationContainer ref={navigationRef} theme={navigationTheme} onReady={() => setNavigationReady(true)}>
-      {userId === null ? <AuthNavigator /> : <AppTabNavigator />}
+      {userId === null ? (
+        <AuthNavigator />
+      ) : (
+        <>
+          <AppTabNavigator />
+          <UploadReadyToast />
+        </>
+      )}
     </NavigationContainer>
   );
 }

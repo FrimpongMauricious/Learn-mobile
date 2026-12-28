@@ -13,6 +13,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { DecksProvider } from './src/context/DecksContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
+import { UploadJobProvider } from './src/context/UploadJobContext';
 import { initFeedback } from './src/feedback';
 import { AppNavigator } from './src/navigation/AppNavigator';
 
@@ -87,7 +88,9 @@ export default function App() {
       <ThemeProvider>
         <AuthProvider>
           <DecksProvider>
-            <AppShell soundsReady={soundsReady} />
+            <UploadJobProvider>
+              <AppShell soundsReady={soundsReady} />
+            </UploadJobProvider>
           </DecksProvider>
         </AuthProvider>
       </ThemeProvider>

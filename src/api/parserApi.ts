@@ -1,9 +1,10 @@
 import axios, { AxiosError } from 'axios';
 import {
   GenerateQuestionsRequest,
-  GenerateQuestionsResponse,
   ParsedSlideFile,
   ParserErrorBody,
+  ParserJob,
+  ParserJobCreated,
   PickedFile,
 } from '../types';
 import { getBaseUrl } from './config';
@@ -13,10 +14,32 @@ const AI_UNAVAILABLE_STATUS = 503;
 const RATE_LIMITED_STATUS = 429;
 
 export const PARSER_RATE_LIMIT_MESSAGE = "You've generated a lot of questions this hour. Try again later.";
+export const TOO_MANY_JOBS_MESSAGE = 'You already have uploads in progress. Wait for one to finish.';
+export const AI_UNAVAILABLE_MESSAGE = 'AI question generation is temporarily unavailable. Please try again later.';
 
-/** True when the parser refused the request because of its hourly limit (HTTP 429). */
+const TOO_MANY_JOBS_CODE = 'TOO_MANY_JOBS';
+
+/** The error code in a parser error body: top-level "code", or "detail.code" (FastAPI HTTPException with a dict). */
+function parserErrorCode(body: ParserErrorBody | null | undefined): string | null {
+  if (typeof body?.code === 'string') {
+    return body.code;
+  }
+  const detail = body?.detail as { code?: unknown } | null | undefined;
+  return detail && typeof detail === 'object' && typeof detail.code === 'string' ? detail.code : null;
+}
+
+/** HTTP 429 with code TOO_MANY_JOBS: this user already has 2 jobs running. */
+export function isTooManyJobs(error: unknown): boolean {
+  return (
+    axios.isAxiosError(error) &&
+    error.response?.status === RATE_LIMITED_STATUS &&
+    parserErrorCode(error.response.data as ParserErrorBody | null | undefined) === TOO_MANY_JOBS_CODE
+  );
+}
+
+/** True when the parser refused the request because of its hourly limit (HTTP 429, not TOO_MANY_JOBS). */
 export function isParserRateLimited(error: unknown): boolean {
-  return axios.isAxiosError(error) && error.response?.status === RATE_LIMITED_STATUS;
+  return axios.isAxiosError(error) && error.response?.status === RATE_LIMITED_STATUS && !isTooManyJobs(error);
 }
 const AI_UNAVAILABLE_CODE = 'AI_UNAVAILABLE';
 
@@ -57,11 +80,8 @@ export function isAiUnavailableError(error: unknown): boolean {
 
 const PARSER_URL = getBaseUrl('parser');
 
-const PARSE_TIMEOUT_MS = 120_000;
-const GENERATE_QUESTIONS_TIMEOUT_MS = 180_000;
-
 const parserClient = attachInterceptors(
-  axios.create({ baseURL: PARSER_URL, timeout: PARSE_TIMEOUT_MS }),
+  axios.create({ baseURL: PARSER_URL, timeout: 30_000 }),
   'parser',
   { passThroughServerError: isAiUnavailableResponse, auth: {} }
 );
@@ -87,15 +107,13 @@ const HEALTH_SLOW_NOTICE_MS = 3_000;
 /** Pause between health attempts when the parser answers with an error while it boots. */
 const HEALTH_RETRY_PAUSE_MS = 2_000;
 
-export const PARSER_WAKING_MESSAGE = 'Waking up the question service… the first upload can take up to a minute.';
-
 /** One GET /health. A bare request: no auth header or session refresh for a health check. */
 function pingHealth(timeoutMs: number) {
   return axios.get(`${PARSER_URL}/health`, { timeout: timeoutMs });
 }
 
 /**
- * Checks the parser is up before the long parse/generate calls. The deployed parser sleeps when
+ * Checks the parser is up before creating a parse or generate job. The deployed parser sleeps when
  * idle and can take up to about a minute to wake, so this keeps trying for up to 75 s; onSlow runs
  * once if it takes longer than 3 s (to show the "waking up" notice). Throws ParserUnreachableError
  * if the parser still isn't answering after 75 s.
@@ -136,7 +154,14 @@ export function wakeParser(): void {
   pingHealth(HEALTH_WAKE_LIMIT_MS).catch(() => undefined);
 }
 
-export async function parseFile(file: PickedFile): Promise<ParsedSlideFile> {
+/** Uploading the file can take a while on a slow connection; the parsing itself runs in the job. */
+const JOB_CREATE_TIMEOUT_MS = 120_000;
+/** One GET /jobs/{id} poll. */
+const JOB_POLL_TIMEOUT_MS = 10_000;
+const JOB_CANCEL_TIMEOUT_MS = 10_000;
+
+/** POST /parse/jobs: uploads the file and starts reading it. Returns the job id. */
+export async function createParseJob(file: PickedFile, signal?: AbortSignal): Promise<string> {
   const formData = new FormData();
   formData.append('file', {
     uri: file.uri,
@@ -144,26 +169,51 @@ export async function parseFile(file: PickedFile): Promise<ParsedSlideFile> {
     type: file.mimeType ?? 'application/octet-stream',
   } as any);
 
-  const { data } = await parserClient.post<ParsedSlideFile>('/parse', formData, {
+  const { data } = await parserClient.post<ParserJobCreated>('/parse/jobs', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
-    timeout: PARSE_TIMEOUT_MS,
+    timeout: JOB_CREATE_TIMEOUT_MS,
+    signal,
   });
-  return data;
+  return data.job_id;
 }
 
-export async function generateQuestions(
+/** POST /generate-questions/jobs: starts writing questions from a parse result. Returns the job id. */
+export async function createGenerateJob(
   parsed: ParsedSlideFile,
   targetCount: number,
-  avoidQuestions?: string[]
-): Promise<GenerateQuestionsResponse> {
+  avoidQuestions: string[] | undefined,
+  signal?: AbortSignal
+): Promise<string> {
   const body: GenerateQuestionsRequest = { ...parsed, target_count: targetCount };
   if (avoidQuestions && avoidQuestions.length > 0) {
     body.avoid_questions = avoidQuestions;
   }
-  const { data } = await parserClient.post<GenerateQuestionsResponse>(
-    '/generate-questions',
-    body,
-    { timeout: GENERATE_QUESTIONS_TIMEOUT_MS }
-  );
+  const { data } = await parserClient.post<ParserJobCreated>('/generate-questions/jobs', body, {
+    timeout: JOB_CREATE_TIMEOUT_MS,
+    signal,
+  });
+  return data.job_id;
+}
+
+/** GET /jobs/{id}. A 404 (unknown, expired or lost on a restart) rejects with the AxiosError; see isJobNotFound. */
+export async function getJob<Result>(jobId: string, signal?: AbortSignal): Promise<ParserJob<Result>> {
+  const { data } = await parserClient.get<ParserJob<Result>>(`/jobs/${encodeURIComponent(jobId)}`, {
+    timeout: JOB_POLL_TIMEOUT_MS,
+    signal,
+  });
   return data;
+}
+
+/** DELETE /jobs/{id}. Best effort: never throws. */
+export async function cancelJob(jobId: string): Promise<void> {
+  try {
+    await parserClient.delete(`/jobs/${encodeURIComponent(jobId)}`, { timeout: JOB_CANCEL_TIMEOUT_MS });
+  } catch {
+    // The job may already be finished, expired or unreachable: nothing to do.
+  }
+}
+
+/** GET /jobs/{id} answered 404: the job is unknown, expired, or was lost when the parser restarted. */
+export function isJobNotFound(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 404;
 }

@@ -28,3 +28,44 @@ export interface PickedFile {
   size: number;
   mimeType: string | null;
 }
+
+/** 202 body of POST /parse/jobs and POST /generate-questions/jobs. */
+export interface ParserJobCreated {
+  job_id: string;
+}
+
+export type ParserJobStatus = 'running' | 'done' | 'failed' | 'cancelled';
+
+/** Parse stages: reading, reading_images, finishing. Generate stages: writing, checking_quality, topping_up, finishing. */
+export type ParserJobStage = string;
+
+/** detail of a parse job. images_total is set once reading_images starts. */
+export interface ParseJobDetail {
+  unit?: 'page' | 'slide' | 'paragraph' | 'image';
+  pages_done?: number;
+  pages_total?: number;
+  images_done?: number;
+  images_total?: number | null;
+}
+
+/** detail of a generate job. questions_kept can drop during checking_quality. */
+export interface GenerateJobDetail {
+  sections_done?: number;
+  sections_total?: number;
+  questions_kept?: number;
+  target?: number;
+}
+
+/** Body of GET /jobs/{job_id}. result is the sync endpoint's body and is only set when done. */
+export interface ParserJob<Result> {
+  status: ParserJobStatus;
+  stage: ParserJobStage;
+  progress: { current: number; total: number } | null;
+  detail: Record<string, unknown> | null;
+  questions_so_far: number | null;
+  /** ISO timestamp or epoch number, depending on the parser version. */
+  started_at: string | number | null;
+  updated_at: string | number | null;
+  result?: Result;
+  error?: { code?: string; message?: string } | null;
+}
