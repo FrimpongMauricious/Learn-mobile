@@ -16,6 +16,8 @@ import {
   checkParserHealth,
   createGenerateJob,
   createParseJob,
+  fileRejectionMessage,
+  getFileRejection,
   getJob,
   getParserClientError,
   isAiUnavailableError,
@@ -185,6 +187,54 @@ function writingText(job: ParserJob<unknown>): string {
   const detail = job.detail as GenerateJobDetail | null;
   const count = countText(detail?.questions_kept, detail?.target);
   return count ? `${count} questions` : 'Writing questions';
+}
+
+/** A failed job's step error: file rejections send the user back to pick another file; the rest retry. */
+/** Share of the Reading bar for pages when the file also has images; images fill the rest. */
+const PAGES_SHARE_WITH_IMAGES = 0.4;
+
+/** done / total in 0–1, or null when either is missing. */
+function ratio(done: unknown, total: unknown): number | null {
+  return isCount(done) && isCount(total) && total > 0 ? Math.min(1, done / total) : null;
+}
+
+/**
+ * The Reading bar from detail, in two phases so it never jumps back: pages fill 0–40% and images
+ * 40–100%. A file with no images (images_total 0) fills the whole bar with pages. Until
+ * reading_images starts the parser doesn't say whether there are images, so pages use the 40% share.
+ */
+function readingProgress(job: ParserJob<unknown>): number | null {
+  const detail = job.detail as ParseJobDetail | null;
+  if (!detail) {
+    return null;
+  }
+  const pages = ratio(detail.pages_done, detail.pages_total);
+  const images = ratio(detail.images_done, detail.images_total);
+  const imagesTotal = detail.images_total;
+  if (imagesTotal === 0) {
+    return pages;
+  }
+  if (job.stage === 'reading_images' || (isCount(imagesTotal) && imagesTotal > 0)) {
+    return PAGES_SHARE_WITH_IMAGES + (images ?? 0) * (1 - PAGES_SHARE_WITH_IMAGES);
+  }
+  if (job.stage === 'finishing') {
+    return 1;
+  }
+  return pages === null ? null : pages * PAGES_SHARE_WITH_IMAGES;
+}
+
+/** The Writing bar: questions_kept / target (writing stage only). */
+function writingProgress(job: ParserJob<unknown>): number | null {
+  const detail = job.detail as GenerateJobDetail | null;
+  return ratio(detail?.questions_kept, detail?.target);
+}
+
+function jobFailure(step: BuildStepId, retryFrom: JobStep, error: ParserJob<unknown>['error']): StepFailure {
+  const rejection = fileRejectionMessage(error?.code, error?.message);
+  if (rejection) {
+    return new StepFailure(step, rejection, { type: 'reset' });
+  }
+  return new StepFailure(step, jobFailureMessage(error), { type: 'retry', from: retryFrom });
 }
 
 function jobFailureMessage(error: ParserJob<unknown>['error']): string {
@@ -621,6 +671,11 @@ export class QuizBuildJob {
     if (isAiUnavailableError(err)) {
       return new StepFailure(step, AI_UNAVAILABLE_MESSAGE, retry);
     }
+    // FILE_TOO_LARGE (413) / FILE_TOO_COMPLEX: this file can't be used; pick another one.
+    const fileRejection = step === 'reading' ? getFileRejection(err) : null;
+    if (fileRejection) {
+      return new StepFailure(step, fileRejection, { type: 'reset' });
+    }
     const rejection = getParserClientError(err);
     if (step === 'reading' && rejection) {
       // The parser refused this file (unsupported, 400 / 422): pick another one.
@@ -694,7 +749,7 @@ export class QuizBuildJob {
       }
       if (job.status === 'failed') {
         delete this.jobIds[step];
-        throw new StepFailure(this.activeStep() ?? step, jobFailureMessage(job.error), { type: 'retry', from: step });
+        throw jobFailure(this.activeStep() ?? step, step, job.error);
       }
       if (job.status === 'cancelled') {
         delete this.jobIds[step];
@@ -724,13 +779,18 @@ export class QuizBuildJob {
       this.steps.checking.liveText = job.stage === 'finishing' ? 'Almost done' : CHECKING_TEXT;
     }
 
-    const total = job.progress?.total;
-    const current = job.progress?.current;
-    if (isCount(current) && isCount(total) && total > 0) {
-      // Never backwards on screen: keep the highest value seen for this job (total may grow).
-      const value = Math.min(1, Math.max(this.highestProgress.get(jobId) ?? 0, current / total));
-      this.highestProgress.set(jobId, value);
-      this.progress = value;
+    // The bar comes from detail, not progress (the parser grows progress.total when it finds images).
+    const value =
+      step === 'reading'
+        ? readingProgress(job)
+        : job.stage === 'writing' && this.steps.writing.status === 'active'
+          ? writingProgress(job)
+          : null;
+    if (value !== null) {
+      // Never backwards on screen: keep the highest value seen for this job.
+      const highest = Math.min(1, Math.max(this.highestProgress.get(jobId) ?? 0, value));
+      this.highestProgress.set(jobId, highest);
+      this.progress = highest;
     }
     this.emit();
   }
@@ -740,13 +800,11 @@ export class QuizBuildJob {
     if (this.steps.checking.status === 'active') {
       return;
     }
-    // The bar belongs to the generate job, which carries on through checking.
-    const progress = this.progress;
+    // No bar while checking: the kept count can drop here.
     if (this.steps.writing.status === 'active') {
       this.complete('writing');
     }
     this.activate('checking', CHECKING_TEXT);
-    this.progress = progress;
   }
 
   // ---- foreground / sleeping ----

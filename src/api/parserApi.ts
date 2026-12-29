@@ -17,7 +17,12 @@ export const PARSER_RATE_LIMIT_MESSAGE = "You've generated a lot of questions th
 export const TOO_MANY_JOBS_MESSAGE = 'You already have uploads in progress. Wait for one to finish.';
 export const AI_UNAVAILABLE_MESSAGE = 'AI question generation is temporarily unavailable. Please try again later.';
 
+export const FILE_TOO_LARGE_MESSAGE = 'This file is over 20 MB. Try a smaller file or split it.';
+/** Used only if a FILE_TOO_COMPLEX error comes without a message. */
+export const FILE_TOO_COMPLEX_FALLBACK_MESSAGE = "This file is too complex to read. Try a smaller file or split it.";
+
 const TOO_MANY_JOBS_CODE = 'TOO_MANY_JOBS';
+const FILE_TOO_LARGE_STATUS = 413;
 
 /** The error code in a parser error body: top-level "code", or "detail.code" (FastAPI HTTPException with a dict). */
 function parserErrorCode(body: ParserErrorBody | null | undefined): string | null {
@@ -26,6 +31,43 @@ function parserErrorCode(body: ParserErrorBody | null | undefined): string | nul
   }
   const detail = body?.detail as { code?: unknown } | null | undefined;
   return detail && typeof detail === 'object' && typeof detail.code === 'string' ? detail.code : null;
+}
+
+/** The human-readable message in a parser error body: "detail" (string), "detail.message", or "message". */
+function parserErrorMessage(body: ParserErrorBody | null | undefined): string | null {
+  const detail = body?.detail as { message?: unknown } | string | null | undefined;
+  const candidates = [
+    typeof detail === 'string' ? detail : null,
+    detail && typeof detail === 'object' && typeof detail.message === 'string' ? detail.message : null,
+    typeof (body as { message?: unknown } | null | undefined)?.message === 'string'
+      ? (body as { message: string }).message
+      : null,
+  ];
+  return candidates.map((text) => text?.trim()).find((text) => !!text) ?? null;
+}
+
+/**
+ * The message to show when the parser refuses the file itself, so the user has to pick another one:
+ * FILE_TOO_LARGE (HTTP 413) or FILE_TOO_COMPLEX. Null for any other error.
+ */
+export function fileRejectionMessage(code: string | null | undefined, message: string | null | undefined): string | null {
+  if (code === 'FILE_TOO_LARGE') {
+    return FILE_TOO_LARGE_MESSAGE;
+  }
+  if (code === 'FILE_TOO_COMPLEX') {
+    return message?.trim() || FILE_TOO_COMPLEX_FALLBACK_MESSAGE;
+  }
+  return null;
+}
+
+/** fileRejectionMessage for a failed request (a 413 counts as FILE_TOO_LARGE even without a code). */
+export function getFileRejection(error: unknown): string | null {
+  if (!axios.isAxiosError(error) || !error.response) {
+    return null;
+  }
+  const body = error.response.data as ParserErrorBody | null | undefined;
+  const code = error.response.status === FILE_TOO_LARGE_STATUS ? 'FILE_TOO_LARGE' : parserErrorCode(body);
+  return fileRejectionMessage(code, parserErrorMessage(body));
 }
 
 /** HTTP 429 with code TOO_MANY_JOBS: this user already has 2 jobs running. */
