@@ -51,6 +51,12 @@
         }
       ],
       "expo-secure-store"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "68cc01b8-da9f-4ae3-ad6f-e0e8769fb075"
+      }
+    },
+    "owner": "mauricious"
   }
 }

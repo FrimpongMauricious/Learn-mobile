@@ -43,8 +43,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "bot": "node scripts/battle-bot/bot.mjs",
-    "icons": "node scripts/generate-icons/generate.mjs"
+    "bot": "node scripts/battle-bot/bot.mjs"
   },
   "private": true
 }
