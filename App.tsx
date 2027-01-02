@@ -16,6 +16,8 @@ import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import { UploadJobProvider } from './src/context/UploadJobContext';
 import { initFeedback } from './src/feedback';
 import { AppNavigator } from './src/navigation/AppNavigator';
+// Side effect only: in Expo Go (dev), logs once that ads and purchases are unavailable.
+import './src/services/nativeModules';
 
 // Keep the native splash up until the first screen can be drawn (see AppShell).
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
