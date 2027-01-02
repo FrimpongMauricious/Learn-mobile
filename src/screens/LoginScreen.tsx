@@ -20,6 +20,8 @@ export function LoginScreen({ navigation }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
+  /** Bumped after every attempt so the password field hides the password again. */
+  const [submitCount, setSubmitCount] = useState(0);
 
   const canSubmit = !!email && !!password && !isSubmitting;
 
@@ -35,6 +37,7 @@ export function LoginScreen({ navigation }: Props) {
       setError(err instanceof Error ? err.message : "Couldn't reach the server. Check your connection and try again.");
     } finally {
       setIsSubmitting(false);
+      setSubmitCount((n) => n + 1);
     }
   };
 
@@ -51,6 +54,8 @@ export function LoginScreen({ navigation }: Props) {
           onChangeText={setEmail}
           placeholder="you@school.edu"
           keyboardType="email-address"
+          autoComplete="email"
+          textContentType="emailAddress"
           autoCapitalize="none"
           returnKeyType="next"
           onSubmitEditing={() => passwordRef.current?.focus()}
@@ -61,8 +66,8 @@ export function LoginScreen({ navigation }: Props) {
           value={password}
           onChangeText={setPassword}
           placeholder="At least 8 characters"
-          secureTextEntry
-          autoCapitalize="none"
+          secure="password"
+          concealKey={submitCount}
           returnKeyType="go"
           onSubmitEditing={handleSubmit}
         />

@@ -40,6 +40,8 @@ export function RegisterScreen({ navigation }: Props) {
   const usernameRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
   const confirmPasswordRef = useRef<TextInputInstance>(null);
+  /** Bumped after every attempt (even one that fails validation) so both passwords hide again. */
+  const [submitCount, setSubmitCount] = useState(0);
 
   const handleSubmit = async () => {
     if (isSubmitting) {
@@ -48,6 +50,7 @@ export function RegisterScreen({ navigation }: Props) {
     const validationError = validate(email.trim(), username.trim(), password, confirmPassword);
     if (validationError) {
       setError(validationError);
+      setSubmitCount((n) => n + 1);
       return;
     }
 
@@ -59,6 +62,7 @@ export function RegisterScreen({ navigation }: Props) {
       setError(err instanceof Error ? err.message : "Couldn't reach the server. Check your connection and try again.");
     } finally {
       setIsSubmitting(false);
+      setSubmitCount((n) => n + 1);
     }
   };
 
@@ -75,6 +79,8 @@ export function RegisterScreen({ navigation }: Props) {
           onChangeText={setEmail}
           placeholder="you@school.edu"
           keyboardType="email-address"
+          autoComplete="email"
+          textContentType="emailAddress"
           autoCapitalize="none"
           returnKeyType="next"
           onSubmitEditing={() => usernameRef.current?.focus()}
@@ -95,8 +101,8 @@ export function RegisterScreen({ navigation }: Props) {
           value={password}
           onChangeText={setPassword}
           placeholder="At least 8 characters"
-          secureTextEntry
-          autoCapitalize="none"
+          secure="new-password"
+          concealKey={submitCount}
           returnKeyType="next"
           onSubmitEditing={() => confirmPasswordRef.current?.focus()}
         />
@@ -106,8 +112,8 @@ export function RegisterScreen({ navigation }: Props) {
           value={confirmPassword}
           onChangeText={setConfirmPassword}
           placeholder="Re-enter your password"
-          secureTextEntry
-          autoCapitalize="none"
+          secure="new-password"
+          concealKey={submitCount}
           returnKeyType="go"
           onSubmitEditing={handleSubmit}
         />
