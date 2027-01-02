@@ -34,3 +34,18 @@ export function nameInitials(name: string): string {
   }
   return (words[0][0] + words[1][0]).toUpperCase();
 }
+
+/**
+ * The free-plan line above Generate: "2 of 3 free quizzes left today", "3 left today, 1 from an ad",
+ * or "No free quizzes left today".
+ */
+export function quotaSummary(quota: { remaining: number; dailyLimit: number; bonus: number }): string {
+  const { remaining, dailyLimit, bonus } = quota;
+  if (remaining <= 0) {
+    return 'No free quizzes left today';
+  }
+  if (bonus > 0) {
+    return `${remaining} left today, ${bonus} from ${bonus === 1 ? 'an ad' : 'ads'}`;
+  }
+  return `${remaining} of ${dailyLimit} free ${dailyLimit === 1 ? 'quiz' : 'quizzes'} left today`;
+}

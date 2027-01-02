@@ -14,10 +14,13 @@ import {
   InfoBanner,
   QuestionCountPicker,
   QuizBuildProgress,
+  QuotaLimitSheet,
   SegmentedControl,
   SegmentOption,
   TextField,
+  Toast,
 } from '../components';
+import { useQuota } from '../context/QuotaContext';
 import { useUploadJob } from '../context/UploadJobContext';
 import { AppTabParamList } from '../navigation/types';
 import { useTheme } from '../context/ThemeContext';
@@ -27,6 +30,7 @@ import { typography } from '../theme/typography';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { Level, PickedFile } from '../types';
 import { fileTypeLabel, formatFileSize } from '../utils/files';
+import { quotaSummary } from '../utils/format';
 import {
   DEFAULT_QUESTION_COUNT,
   parseQuestionCount,
@@ -36,6 +40,10 @@ import {
 } from '../utils/questionCount';
 
 type Props = BottomTabScreenProps<AppTabParamList, 'Upload'>;
+
+const TOAST_DURATION_MS = 2500;
+/** Above the Generate bar. */
+const TOAST_BOTTOM_OFFSET = 120;
 
 const LEGACY_PPT_MIME = 'application/vnd.ms-powerpoint';
 const LEGACY_DOC_MIME = 'application/msword';
@@ -77,6 +85,26 @@ export function UploadScreen({ navigation }: Props) {
   // The upload itself lives in UploadJobProvider, so it keeps running when the user switches tabs.
   const upload = useUploadJob();
   const { setUploadFocused, hideReadyToast } = upload;
+  // Free plan: today's quota (null for Premium, who have no limit).
+  const { quota, unlimited, limitReached, refresh: refreshQuota } = useQuota();
+  const [limitSheetOpen, setLimitSheetOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    },
+    []
+  );
+  const showToast = (message: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToast(message);
+    toastTimerRef.current = setTimeout(() => setToast(null), TOAST_DURATION_MS);
+  };
 
   const [pickedFile, setPickedFile] = useState<PickedFile | null>(null);
   const [title, setTitle] = useState('');
@@ -93,8 +121,9 @@ export function UploadScreen({ navigation }: Props) {
       // The "Your quiz is ready" toast is only for other tabs.
       setUploadFocused(true);
       hideReadyToast();
+      refreshQuota();
       return () => setUploadFocused(false);
-    }, [setUploadFocused, hideReadyToast])
+    }, [setUploadFocused, hideReadyToast, refreshQuota])
   );
   const [questionCount, setQuestionCount] = useState<QuestionCountValue>(
     questionCountValueFor(DEFAULT_QUESTION_COUNT)
@@ -205,6 +234,11 @@ export function UploadScreen({ navigation }: Props) {
   };
 
   const handleGenerate = () => {
+    // Nothing left today: offer a rewarded ad or Premium instead.
+    if (limitReached) {
+      setLimitSheetOpen(true);
+      return;
+    }
     if (!isFormValid || !pickedFile || level === null || targetCount === null) {
       return;
     }
@@ -226,6 +260,16 @@ export function UploadScreen({ navigation }: Props) {
   };
 
   const job = upload.state;
+
+  // The server refused a ticket (QUOTA_EXCEEDED): back to the form, fields kept, and the limit sheet.
+  const quotaFailed = job?.status === 'failed' && job.failure?.action.type === 'quota';
+  const { dismiss: dismissUpload } = upload;
+  useEffect(() => {
+    if (quotaFailed) {
+      dismissUpload();
+      setLimitSheetOpen(true);
+    }
+  }, [quotaFailed, dismissUpload]);
 
   if (job && job.status === 'done' && job.result) {
     const result = job.result;
@@ -293,11 +337,17 @@ export function UploadScreen({ navigation }: Props) {
         contentContainerStyle={styles.content}
         footer={
           <View style={styles.bottomBar}>
+            {!!quota && (
+              <Text style={[styles.quotaLine, limitReached && styles.quotaLineEmpty]} accessibilityLiveRegion="polite">
+                {quotaSummary(quota)}
+              </Text>
+            )}
             <Button
               title={targetCount !== null ? `Generate ${targetCount} questions` : 'Generate questions'}
               icon="sparkles"
               onPress={handleGenerate}
-              disabled={!isFormValid || upload.isRunning}
+              // With nothing left it stays tappable: it opens the limit sheet.
+              disabled={(!isFormValid && !limitReached) || upload.isRunning}
             />
           </View>
         }
@@ -375,6 +425,13 @@ export function UploadScreen({ navigation }: Props) {
           onSubmitEditing={handleGenerate}
         />
       </FormScrollView>
+
+      <QuotaLimitSheet
+        visible={limitSheetOpen && !unlimited}
+        onClose={() => setLimitSheetOpen(false)}
+        onRewarded={() => showToast('1 extra quiz unlocked')}
+      />
+      <Toast message={toast} bottomOffset={TOAST_BOTTOM_OFFSET} />
     </SafeAreaView>
   );
 }
@@ -486,6 +543,15 @@ const makeStyles = (colors: Palette) =>
     },
     levelControl: {
       marginBottom: spacing.xl,
+    },
+    quotaLine: {
+      ...typography.small,
+      color: colors.textMuted,
+      textAlign: 'center',
+      marginBottom: spacing.sm,
+    },
+    quotaLineEmpty: {
+      color: colors.errorText,
     },
     bottomBar: {
       paddingHorizontal: screenPadding.default,

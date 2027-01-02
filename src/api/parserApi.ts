@@ -70,6 +70,21 @@ export function getFileRejection(error: unknown): string | null {
   return fileRejectionMessage(code, parserErrorMessage(body));
 }
 
+/**
+ * The parser refused the generation ticket: 403 TICKET_REQUIRED / TICKET_INVALID, or 409 TICKET_USED
+ * (a ticket allows one retry of a failed or cancelled step). A new ticket is needed.
+ */
+export function isParserTicketError(error: unknown): boolean {
+  if (!axios.isAxiosError(error) || !error.response) {
+    return false;
+  }
+  const code = parserErrorCode(error.response.data as ParserErrorBody | null | undefined);
+  return code === 'TICKET_REQUIRED' || code === 'TICKET_INVALID' || code === 'TICKET_USED';
+}
+
+/** The header the parser checks on job creation. */
+const TICKET_HEADER = 'X-Generation-Ticket';
+
 /** HTTP 429 with code TOO_MANY_JOBS: this user already has 2 jobs running. */
 export function isTooManyJobs(error: unknown): boolean {
   return (
@@ -203,7 +218,7 @@ const JOB_POLL_TIMEOUT_MS = 10_000;
 const JOB_CANCEL_TIMEOUT_MS = 10_000;
 
 /** POST /parse/jobs: uploads the file and starts reading it. Returns the job id. */
-export async function createParseJob(file: PickedFile, signal?: AbortSignal): Promise<string> {
+export async function createParseJob(file: PickedFile, ticket: string, signal?: AbortSignal): Promise<string> {
   const formData = new FormData();
   formData.append('file', {
     uri: file.uri,
@@ -212,7 +227,7 @@ export async function createParseJob(file: PickedFile, signal?: AbortSignal): Pr
   } as any);
 
   const { data } = await parserClient.post<ParserJobCreated>('/parse/jobs', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
+    headers: { 'Content-Type': 'multipart/form-data', [TICKET_HEADER]: ticket },
     timeout: JOB_CREATE_TIMEOUT_MS,
     signal,
   });
@@ -224,6 +239,7 @@ export async function createGenerateJob(
   parsed: ParsedSlideFile,
   targetCount: number,
   avoidQuestions: string[] | undefined,
+  ticket: string,
   signal?: AbortSignal
 ): Promise<string> {
   const body: GenerateQuestionsRequest = { ...parsed, target_count: targetCount };
@@ -231,6 +247,7 @@ export async function createGenerateJob(
     body.avoid_questions = avoidQuestions;
   }
   const { data } = await parserClient.post<ParserJobCreated>('/generate-questions/jobs', body, {
+    headers: { [TICKET_HEADER]: ticket },
     timeout: JOB_CREATE_TIMEOUT_MS,
     signal,
   });

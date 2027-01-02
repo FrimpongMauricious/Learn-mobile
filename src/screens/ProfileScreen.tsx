@@ -1,7 +1,8 @@
+import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import Constants from 'expo-constants';
 import React, { useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, ScrollViewInstance, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Badge, Button, Card, PremiumChip, SegmentedControl, SegmentOption, Toast } from '../components';
 import { DEFAULT_PLAN, PLAN_ORDER, PLANS, PlanId } from '../config/pricing';
@@ -9,6 +10,7 @@ import { useAuth } from '../context/AuthContext';
 import { useDecks } from '../context/DecksContext';
 import { useFeedback } from '../feedback';
 import { usePremium } from '../hooks/usePremium';
+import { AppTabParamList } from '../navigation/types';
 import { ColorScheme, ThemePreference, useTheme } from '../context/ThemeContext';
 import { cardShadow, fixedColors, Palette } from '../theme/colors';
 import { radius, screenPadding, spacing } from '../theme/spacing';
@@ -24,7 +26,9 @@ const APPEARANCE_OPTIONS: SegmentOption<ThemePreference>[] = [
   { value: 'system', label: 'System', icon: 'desktop-outline' },
 ];
 
-export function ProfileScreen() {
+type Props = BottomTabScreenProps<AppTabParamList, 'Profile'>;
+
+export function ProfileScreen({ route, navigation }: Props) {
   const { user, logout } = useAuth();
   const { isPremium } = usePremium();
   const { decks, attempts } = useDecks();
@@ -53,12 +57,24 @@ export function ProfileScreen() {
     toastTimerRef.current = setTimeout(() => setToast(null), TOAST_DURATION_MS);
   };
 
+  // Opened with focus "plan" (e.g. from the quota limit sheet): scroll to the "Your plan" card.
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const [planCardY, setPlanCardY] = useState<number | null>(null);
+  const focus = route.params?.focus;
+  useEffect(() => {
+    if (focus !== 'plan' || planCardY === null) {
+      return;
+    }
+    scrollRef.current?.scrollTo({ y: Math.max(0, planCardY - spacing.lg), animated: true });
+    navigation.setParams({ focus: undefined });
+  }, [focus, planCardY, navigation]);
+
   const displayName = user?.username ?? '—';
   const plan = PLANS[selectedPlan];
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView ref={scrollRef} contentContainerStyle={styles.content}>
         <Text style={styles.screenTitle}>Profile</Text>
 
         <View style={styles.identityRow}>
@@ -110,58 +126,61 @@ export function ProfileScreen() {
           />
         </Card>
 
-        <View style={styles.premiumCard}>
-          <View style={styles.premiumHeader}>
-            <Text style={styles.premiumEyebrow}>Your plan</Text>
-            <Badge
-              label={user?.isPremium ? 'PREMIUM' : 'FREE'}
-              color={colors.onViolet}
-              backgroundColor={colors.violet}
-            />
-          </View>
-
-          {user?.isPremium ? (
-            <Text style={styles.premiumTitle}>You're on Premium. Thanks for studying with us!</Text>
-          ) : (
-            <>
-              <Text style={styles.premiumTitle}>Study without ads</Text>
-              <Text style={styles.premiumBody}>Upgrade to remove ads while you study.</Text>
-
-              <View style={styles.plansRow}>
-                {PLAN_ORDER.map((id) => {
-                  const option = PLANS[id];
-                  const selected = id === selectedPlan;
-                  return (
-                    <Pressable
-                      key={id}
-                      onPress={() => setSelectedPlan(id)}
-                      style={[styles.planTile, selected && styles.planTileSelected]}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                    >
-                      <View style={styles.planNameRow}>
-                        <Text style={styles.planName}>{option.name}</Text>
-                        {!!option.tag && (
-                          <View style={styles.planTag}>
-                            <Text style={styles.planTagText}>{option.tag}</Text>
-                          </View>
-                        )}
-                      </View>
-                      <Text style={styles.planPrice}>{option.price}</Text>
-                      <Text style={styles.planDetail}>{option.detail}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              <Button
-                title={`Go Premium · ${plan.price}`}
-                variant="violet"
-                icon="diamond-outline"
-                onPress={() => showToast('Premium is coming soon')}
+        {/* Measured so "Go Premium" elsewhere (e.g. the quota limit sheet) can scroll here. */}
+        <View collapsable={false} onLayout={(event) => setPlanCardY(event.nativeEvent.layout.y)}>
+          <View style={styles.premiumCard}>
+            <View style={styles.premiumHeader}>
+              <Text style={styles.premiumEyebrow}>Your plan</Text>
+              <Badge
+                label={user?.isPremium ? 'PREMIUM' : 'FREE'}
+                color={colors.onViolet}
+                backgroundColor={colors.violet}
               />
-            </>
-          )}
+            </View>
+
+            {user?.isPremium ? (
+              <Text style={styles.premiumTitle}>You're on Premium. Thanks for studying with us!</Text>
+            ) : (
+              <>
+                <Text style={styles.premiumTitle}>Study without ads</Text>
+                <Text style={styles.premiumBody}>Upgrade to remove ads while you study.</Text>
+
+                <View style={styles.plansRow}>
+                  {PLAN_ORDER.map((id) => {
+                    const option = PLANS[id];
+                    const selected = id === selectedPlan;
+                    return (
+                      <Pressable
+                        key={id}
+                        onPress={() => setSelectedPlan(id)}
+                        style={[styles.planTile, selected && styles.planTileSelected]}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                      >
+                        <View style={styles.planNameRow}>
+                          <Text style={styles.planName}>{option.name}</Text>
+                          {!!option.tag && (
+                            <View style={styles.planTag}>
+                              <Text style={styles.planTagText}>{option.tag}</Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text style={styles.planPrice}>{option.price}</Text>
+                        <Text style={styles.planDetail}>{option.detail}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <Button
+                  title={`Go Premium · ${plan.price}`}
+                  variant="violet"
+                  icon="diamond-outline"
+                  onPress={() => showToast('Premium is coming soon')}
+                />
+              </>
+            )}
+          </View>
         </View>
 
         <Button title="Log out" variant="danger-outline" icon="log-out-outline" onPress={logout} />

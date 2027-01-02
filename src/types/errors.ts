@@ -4,6 +4,8 @@
  * Every field is optional because not every error path uses this shape.
  */
 export interface BackendErrorBody {
+  /** Machine-readable reason, e.g. QUOTA_EXCEEDED or TICKET_NOT_USABLE. */
+  code?: unknown;
   status?: number;
   error?: string;
   message?: unknown;

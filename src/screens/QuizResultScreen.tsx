@@ -1,10 +1,11 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, QuizReview } from '../components';
 import { useDecks } from '../context/DecksContext';
 import { LibraryStackParamList } from '../navigation/types';
+import { recordCompletedQuiz, showInterstitialIfDue } from '../services/ads';
 import { Palette } from '../theme/colors';
 import { screenPadding, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
@@ -18,6 +19,23 @@ export function QuizResultScreen({ route, navigation }: Props) {
   const { decks } = useDecks();
   const styles = useThemedStyles(makeStyles);
   const deckTitle = decks?.find((d) => d.id === deckId)?.title ?? 'Quiz';
+
+  // A completed solo quiz: counts toward the interstitial after every 3rd (free users only).
+  useEffect(() => {
+    recordCompletedQuiz();
+  }, []);
+
+  // A due interstitial is shown once the user leaves the results (never over the score), and not
+  // when Retake replaces this screen with a new quiz. Navigation is never held up for it.
+  useEffect(
+    () =>
+      navigation.addListener('beforeRemove', (event) => {
+        if (event.data.action.type !== 'REPLACE') {
+          showInterstitialIfDue();
+        }
+      }),
+    [navigation]
+  );
 
   const handleRetake = () => {
     if (deckId === undefined) {

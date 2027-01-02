@@ -9,6 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { useDecks } from '../context/DecksContext';
 import { useTheme } from '../context/ThemeContext';
 import { useFeedback } from '../feedback';
+import { prepareInterstitialForQuiz } from '../services/ads';
 import { LibraryStackParamList } from '../navigation/types';
 import { Palette } from '../theme/colors';
 import { radius, screenPadding, spacing } from '../theme/spacing';
@@ -52,6 +53,11 @@ export function QuizScreen({ route, navigation }: Props) {
   const transitionLockRef = useRef(false);
   const submitLockRef = useRef(false);
   const answeredRef = useRef(new Set<string>());
+
+  // If finishing this quiz will make an interstitial due, start loading it now (free users only).
+  useEffect(() => {
+    prepareInterstitialForQuiz();
+  }, []);
 
   // Every attempt (including a Retake, which mounts a new Quiz screen) starts empty and reshuffled:
   // question order and each question's options, once. Kept in state, so the order holds while the

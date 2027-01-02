@@ -14,7 +14,8 @@
       "env": {
         "EXPO_PUBLIC_API_MODE": "remote",
         "EXPO_PUBLIC_BACKEND_URL": "https://learn-backend-r63z.onrender.com",
-        "EXPO_PUBLIC_PARSER_URL": "https://learn-parser.onrender.com"
+        "EXPO_PUBLIC_PARSER_URL": "https://learn-parser.onrender.com",
+        "EXPO_PUBLIC_REWARD_CLIENT_CLAIM": "true"
       }
     },
     "preview": {
@@ -26,7 +27,8 @@
       "env": {
         "EXPO_PUBLIC_API_MODE": "remote",
         "EXPO_PUBLIC_BACKEND_URL": "https://learn-backend-r63z.onrender.com",
-        "EXPO_PUBLIC_PARSER_URL": "https://learn-parser.onrender.com"
+        "EXPO_PUBLIC_PARSER_URL": "https://learn-parser.onrender.com",
+        "EXPO_PUBLIC_REWARD_CLIENT_CLAIM": "true"
       }
     },
     "production": {
@@ -38,7 +40,8 @@
       "env": {
         "EXPO_PUBLIC_API_MODE": "remote",
         "EXPO_PUBLIC_BACKEND_URL": "https://learn-backend-r63z.onrender.com",
-        "EXPO_PUBLIC_PARSER_URL": "https://learn-parser.onrender.com"
+        "EXPO_PUBLIC_PARSER_URL": "https://learn-parser.onrender.com",
+        "EXPO_PUBLIC_REWARD_CLIENT_CLAIM": "false"
       }
     }
   },

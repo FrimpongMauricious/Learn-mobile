@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { BackendErrorBody } from '../types';
+import { BackendErrorBody, Quota } from '../types';
 import { FRIENDLY_ERROR_MESSAGE } from './interceptors';
 
 type HandledStatus = 400 | 403 | 404 | 409;
@@ -10,6 +10,34 @@ const DEFAULT_MESSAGES: Record<HandledStatus, string> = {
   404: 'This deck no longer exists. Pull down on your library to refresh it.',
   409: "This change conflicts with the deck's current state. Refresh and try again.",
 };
+
+/** The backend error body's "code" (e.g. QUOTA_EXCEEDED), or null. */
+export function backendErrorCode(error: unknown): string | null {
+  if (!axios.isAxiosError(error) || !error.response) {
+    return null;
+  }
+  const code = (error.response.data as BackendErrorBody | null | undefined)?.code;
+  return typeof code === 'string' ? code : null;
+}
+
+/** The quota sent with a 403 QUOTA_EXCEEDED (null when the error is something else). */
+export function quotaExceededFrom(error: unknown): Quota | null {
+  if (backendErrorCode(error) !== 'QUOTA_EXCEEDED' || !axios.isAxiosError(error)) {
+    return null;
+  }
+  const quota = (error.response?.data as { quota?: unknown } | undefined)?.quota;
+  return quota && typeof quota === 'object' ? (quota as Quota) : null;
+}
+
+export function isQuotaExceeded(error: unknown): boolean {
+  return backendErrorCode(error) === 'QUOTA_EXCEEDED';
+}
+
+/** Saving refused the ticket: 409 TICKET_NOT_USABLE or 404 TICKET_NOT_FOUND. */
+export function isBackendTicketError(error: unknown): boolean {
+  const code = backendErrorCode(error);
+  return code === 'TICKET_NOT_USABLE' || code === 'TICKET_NOT_FOUND';
+}
 
 /** The backend's own "message" string, if the error body has one. */
 function serverMessage(body: BackendErrorBody | null | undefined): string | null {

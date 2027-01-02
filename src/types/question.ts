@@ -48,3 +48,8 @@ export interface QuestionCreatePayload {
 export interface QuestionBulkCreatePayload {
   questions: QuestionCreatePayload[];
 }
+
+/** PUT /api/decks/{id}/questions (regenerate): the new set and the ticket it uses up. */
+export interface QuestionReplacePayload extends QuestionBulkCreatePayload {
+  ticketId?: string;
+}

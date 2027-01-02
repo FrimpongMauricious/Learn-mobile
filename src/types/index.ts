@@ -4,5 +4,6 @@ export * from './question';
 export * from './parser';
 export * from './quiz';
 export * from './errors';
+export * from './quota';
 export * from './battle';
 export * from './battleApi';

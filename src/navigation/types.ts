@@ -42,5 +42,6 @@ export type AppTabParamList = {
   LibraryTab: NavigatorScreenParams<LibraryStackParamList>;
   Battle: NavigatorScreenParams<BattleStackParamList>;
   Upload: undefined;
-  Profile: undefined;
+  /** focus "plan": scroll to the "Your plan" card (e.g. from the quota limit sheet). */
+  Profile: { focus?: 'plan' } | undefined;
 };

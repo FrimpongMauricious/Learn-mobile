@@ -9,11 +9,15 @@ import {
   Deck,
   FirebaseTokenResponse,
   DeckCreatePayload,
+  GenerationKind,
+  GenerationTicketResponse,
   DeckParsedContentResponse,
   DeckRenamePayload,
   LoginPayload,
   Question,
   QuestionBulkCreatePayload,
+  QuestionReplacePayload,
+  Quota,
   QuizAttempt,
   QuizAttemptPayload,
   RegisterPayload,
@@ -90,7 +94,7 @@ export async function getDeckParsedContent(deckId: Deck['id']): Promise<string> 
 /** Deletes the deck's questions and saves the given ones instead, in one transaction. */
 export async function replaceDeckQuestions(
   deckId: Deck['id'],
-  payload: QuestionBulkCreatePayload
+  payload: QuestionReplacePayload
 ): Promise<Question[]> {
   const { data } = await backendClient.put<Question[]>(`/api/decks/${deckId}/questions`, payload);
   return data;
@@ -122,6 +126,36 @@ export async function getMyQuizAttempts(): Promise<QuizAttempt[]> {
 
 export async function createQuizAttempt(payload: QuizAttemptPayload): Promise<QuizAttempt> {
   const { data } = await backendClient.post<QuizAttempt>('/api/quiz-attempts', payload);
+  return data;
+}
+
+// ---- Free-plan quota, generation tickets and rewards -----------------------------------------
+
+export async function getQuota(): Promise<Quota> {
+  const { data } = await backendClient.get<Quota>('/api/quota');
+  return data;
+}
+
+/**
+ * Reserves one generation (upload or regenerate) before the parser is called.
+ * 403 {code: "QUOTA_EXCEEDED", quota} when the free allowance is used up (see quotaExceededFrom).
+ */
+export async function requestGenerationTicket(kind: GenerationKind, deckId?: string): Promise<GenerationTicketResponse> {
+  const { data } = await backendClient.post<GenerationTicketResponse>('/api/generations/tickets', {
+    kind,
+    ...(deckId ? { deckId } : {}),
+  });
+  return data;
+}
+
+/** Gives an unused ticket back (idempotent). */
+export async function releaseGenerationTicket(ticketId: string): Promise<void> {
+  await backendClient.post(`/api/generations/tickets/${encodeURIComponent(ticketId)}/release`, null);
+}
+
+/** Client-side reward claim after a rewarded ad (only when EXPO_PUBLIC_REWARD_CLIENT_CLAIM is "true"). */
+export async function claimReward(): Promise<Quota> {
+  const { data } = await backendClient.post<Quota>('/api/rewards/claim', null);
   return data;
 }
 

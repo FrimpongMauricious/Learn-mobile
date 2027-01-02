@@ -10,8 +10,10 @@ import * as SplashScreen from 'expo-splash-screen';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { AdsLifecycle } from './src/components/AdsLifecycle';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { DecksProvider } from './src/context/DecksContext';
+import { QuotaProvider } from './src/context/QuotaContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import { UploadJobProvider } from './src/context/UploadJobContext';
 import { initFeedback } from './src/feedback';
@@ -89,11 +91,14 @@ export default function App() {
     <SafeAreaProvider>
       <ThemeProvider>
         <AuthProvider>
-          <DecksProvider>
-            <UploadJobProvider>
-              <AppShell soundsReady={soundsReady} />
-            </UploadJobProvider>
-          </DecksProvider>
+          <QuotaProvider>
+            <AdsLifecycle />
+            <DecksProvider>
+              <UploadJobProvider>
+                <AppShell soundsReady={soundsReady} />
+              </UploadJobProvider>
+            </DecksProvider>
+          </QuotaProvider>
         </AuthProvider>
       </ThemeProvider>
     </SafeAreaProvider>

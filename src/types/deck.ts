@@ -23,6 +23,8 @@ export interface DeckCreatePayload {
   sourceFileRef: string;
   /** The /parse JSON, stringified; stored so the deck's questions can be regenerated later. */
   parsedContent?: string;
+  /** The generation ticket this deck uses up (free-plan quota). */
+  ticketId?: string;
 }
 
 /** Body of PATCH /api/decks/{id}. */

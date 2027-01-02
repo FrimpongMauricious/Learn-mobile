@@ -11,7 +11,11 @@ import {
   InfoBanner,
   QuestionCountPicker,
   QuizBuildProgress,
+  QuotaLimitSheet,
+  Toast,
 } from '../components';
+import { useAuth } from '../context/AuthContext';
+import { useQuota } from '../context/QuotaContext';
 import { useDecks } from '../context/DecksContext';
 import { useQuizBuildState } from '../context/UploadJobContext';
 import { LibraryStackParamList } from '../navigation/types';
@@ -33,10 +37,34 @@ import {
 
 type Props = NativeStackScreenProps<LibraryStackParamList, 'RegenerateQuestions'>;
 
+const TOAST_DURATION_MS = 2500;
+/** Above the Cancel / Regenerate bar. */
+const TOAST_BOTTOM_OFFSET = 96;
+
 export function RegenerateQuestionsScreen({ route, navigation }: Props) {
   const { deck } = route.params;
   const currentQuestionCount = deck.questionCount;
   const { updateDeck } = useDecks();
+  const { userId } = useAuth();
+  const { unlimited, limitReached, applyQuota, refresh: refreshQuota } = useQuota();
+  const [limitSheetOpen, setLimitSheetOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    },
+    []
+  );
+  const showToast = (message: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToast(message);
+    toastTimerRef.current = setTimeout(() => setToast(null), TOAST_DURATION_MS);
+  };
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
 
@@ -57,16 +85,32 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
   const state = useQuizBuildState(job);
   const jobRef = useRef<QuizBuildJob | null>(null);
   jobRef.current = job;
+  // Leaving the screen cancels the job, which also releases its ticket.
   useEffect(() => () => jobRef.current?.cancel(), []);
 
   const handleRegenerate = () => {
-    if (targetCount === null || state?.status === 'running') {
+    // Nothing left today: offer a rewarded ad or Premium instead.
+    if (limitReached) {
+      setLimitSheetOpen(true);
       return;
     }
-    const next = new QuizBuildJob({ kind: 'regenerate', deck, targetCount }, (result: BuildResult) => {
-      // Update the cached Library list now; it also refreshes in the background.
-      updateDeck(deck.id, { questionCount: result.totalQuestions });
-    });
+    if (!userId || targetCount === null || state?.status === 'running') {
+      return;
+    }
+    const next = new QuizBuildJob(
+      { kind: 'regenerate', deck, targetCount },
+      (result: BuildResult) => {
+        // Update the cached Library list now; it also refreshes in the background.
+        updateDeck(deck.id, { questionCount: result.totalQuestions });
+      },
+      {
+        userId,
+        onQuota: applyQuota,
+        onSettled: () => {
+          refreshQuota();
+        },
+      }
+    );
     setJob(next);
     next.start();
   };
@@ -75,6 +119,16 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
     job?.cancel();
     setJob(null);
   };
+
+  // The server refused a ticket (QUOTA_EXCEEDED): back to the form and show the limit sheet.
+  const quotaFailed = state?.status === 'failed' && state.failure?.action.type === 'quota';
+  useEffect(() => {
+    if (quotaFailed) {
+      jobRef.current?.cancel();
+      setJob(null);
+      setLimitSheetOpen(true);
+    }
+  }, [quotaFailed]);
 
   if (state && state.status === 'done' && state.result) {
     const result = state.result;
@@ -124,7 +178,8 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
               title="Regenerate"
               icon="refresh"
               onPress={handleRegenerate}
-              disabled={targetCount === null}
+              // With nothing left it stays tappable: it opens the limit sheet.
+              disabled={targetCount === null && !limitReached}
               style={styles.footerButton}
             />
           </View>
@@ -149,6 +204,13 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
 
         <QuestionCountPicker value={questionCount} onChange={setQuestionCount} onSubmitEditing={handleRegenerate} />
       </FormScrollView>
+
+      <QuotaLimitSheet
+        visible={limitSheetOpen && !unlimited}
+        onClose={() => setLimitSheetOpen(false)}
+        onRewarded={() => showToast('1 extra quiz unlocked')}
+      />
+      <Toast message={toast} bottomOffset={TOAST_BOTTOM_OFFSET} />
     </SafeAreaView>
   );
 }

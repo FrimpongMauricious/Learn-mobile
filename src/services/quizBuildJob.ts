@@ -8,7 +8,7 @@ import {
   getDeckQuestions,
   replaceDeckQuestions,
 } from '../api/backendApi';
-import { describeBackendError } from '../api/errors';
+import { describeBackendError, isBackendTicketError, isQuotaExceeded, quotaExceededFrom } from '../api/errors';
 import { FRIENDLY_ERROR_MESSAGE } from '../api/interceptors';
 import {
   AI_UNAVAILABLE_MESSAGE,
@@ -23,6 +23,7 @@ import {
   isAiUnavailableError,
   isJobNotFound,
   isParserRateLimited,
+  isParserTicketError,
   isParserUnreachableError,
   isTooManyJobs,
   PARSER_RATE_LIMIT_MESSAGE,
@@ -41,8 +42,10 @@ import {
   PickedFile,
   Question,
   QuestionCreatePayload,
+  Quota,
 } from '../types';
 import { contentLimitedNotice, usableQuestionPayloads } from '../utils/questionConversion';
+import { acquireTicket, forgetTicket, HeldTicket, isTicketExpired, releaseTicket } from './generationTickets';
 
 /**
  * Builds a quiz with the parser's job API and shows each step's progress:
@@ -63,8 +66,11 @@ export interface BuildStep {
   durationMs: number | null;
 }
 
-/** What the failed step's button does: run again from a step, or go back to the form. */
-export type BuildFailureAction = { type: 'retry'; from: BuildStepId } | { type: 'reset' };
+/**
+ * What the failed step's button does: run again from a step, or go back to the form. 'quota': the
+ * free allowance is used up (QUOTA_EXCEEDED); the screen goes back to the form and shows the limit sheet.
+ */
+export type BuildFailureAction = { type: 'retry'; from: BuildStepId } | { type: 'reset' } | { type: 'quota' };
 
 export interface BuildFailure {
   step: BuildStepId;
@@ -84,6 +90,15 @@ export interface BuildResult {
 export type BuildSource =
   | { kind: 'upload'; file: PickedFile; title: string; subject: string; level: Level; targetCount: number }
   | { kind: 'regenerate'; deck: Deck; targetCount: number };
+
+export interface QuizBuildOptions {
+  /** The signed-in user (held tickets are stored per user). */
+  userId: string;
+  /** A fresh quota from a ticket response or a QUOTA_EXCEEDED error. */
+  onQuota?: (quota: Quota) => void;
+  /** The job finished, failed or was cancelled: the quota may have changed. */
+  onSettled?: () => void;
+}
 
 export interface BuildState {
   source: BuildSource;
@@ -112,6 +127,8 @@ const JOB_STOPPED_MESSAGE = 'This upload was stopped. Please try again.';
 const GENERIC_FAILURE_MESSAGE = 'Something went wrong. Please try again.';
 const NO_SAVED_CONTENT_MESSAGE =
   'This deck has no saved content to regenerate from. Re-upload the file to regenerate questions.';
+const QUOTA_EXCEEDED_MESSAGE = "You've used today's free quizzes.";
+const TICKET_REFUSED_MESSAGE = "Couldn't start making this quiz. Please try again.";
 const UNREADABLE_CONTENT_MESSAGE =
   "This deck's saved content couldn't be read. Re-upload the file to regenerate questions.";
 
@@ -297,6 +314,11 @@ export class QuizBuildJob {
   private jobIds: Partial<Record<JobStep, string>> = {};
   /** The highest bar value shown per job id. */
   private highestProgress = new Map<string, number>();
+  /**
+   * The generation ticket: requested right before the first parser call, reused by Retry, and
+   * released if the job ends without saving (forgotten once the save used it up).
+   */
+  private ticket: HeldTicket | null = null;
 
   // Polling pauses in the background and polls at once on return.
   private appState: string | null | undefined = AppState.currentState;
@@ -305,7 +327,8 @@ export class QuizBuildJob {
 
   constructor(
     readonly source: BuildSource,
-    private readonly onSaved: (result: BuildResult) => void
+    private readonly onSaved: (result: BuildResult) => void,
+    private readonly options: QuizBuildOptions
   ) {
     const step = (id: BuildStepId) => ({ id, status: 'pending' as const, liveText: null, durationMs: null, startedAt: null });
     this.steps = {
@@ -355,11 +378,19 @@ export class QuizBuildJob {
       }
     }
     this.jobIds = {};
-    // A deck mid-save is deleted by the run itself once its request settles (see save()).
+    // A deck mid-save is deleted by the run itself once its request settles (see save()). A deck
+    // kept after a failed question save (see save()) is deleted here.
+    if (!this.running && this.deck) {
+      deleteDeck(this.deck.id).catch(() => undefined);
+      this.deck = null;
+    }
+    // Nothing was saved: give the ticket back (fire-and-forget).
+    this.dropTicket();
     this.stopRunningClock();
     this.status = 'cancelled';
     this.stopWatchingAppState();
     this.emit();
+    this.options.onSettled?.();
   }
 
   // ---- the run ----
@@ -449,7 +480,11 @@ export class QuizBuildJob {
     }
     const file = this.source.file;
     this.activate('reading', 'Uploading your file');
-    const jobId = this.jobIds.reading ?? (await this.createJob('reading', (signal) => createParseJob(file, signal)));
+    const jobId =
+      this.jobIds.reading ??
+      (await this.createJob('reading', (signal) =>
+        this.withTicket('reading', isParserTicketError, (ticket) => createParseJob(file, ticket.ticket, signal))
+      ));
     this.parsed = await this.pollJob<ParsedSlideFile>('reading', jobId);
     this.complete('reading');
   }
@@ -486,7 +521,11 @@ export class QuizBuildJob {
     this.activate('writing', 'Writing questions');
     const jobId =
       this.jobIds.writing ??
-      (await this.createJob('writing', (signal) => createGenerateJob(parsed, source.targetCount, avoid, signal)));
+      (await this.createJob('writing', (signal) =>
+        this.withTicket('writing', isParserTicketError, (ticket) =>
+          createGenerateJob(parsed, source.targetCount, avoid, ticket.ticket, signal)
+        )
+      ));
     const generated = await this.pollJob<GenerateQuestionsResponse>('writing', jobId);
 
     if (!generated || generated.total_questions_generated === 0 || !generated.questions?.length) {
@@ -525,9 +564,14 @@ export class QuizBuildJob {
       this.activate('saving', 'Saving your questions');
       let saved: Question[];
       try {
-        saved = await replaceDeckQuestions(source.deck.id, { questions: payloads });
+        saved = await this.withTicket('saving', isBackendTicketError, (ticket) =>
+          replaceDeckQuestions(source.deck.id, { questions: payloads, ticketId: ticket.ticketId })
+        );
       } catch (err) {
         this.throwIfCancelled();
+        if (err instanceof StepFailure) {
+          throw err;
+        }
         if (axios.isAxiosError(err) && err.response?.status === 400) {
           // The backend kept the old questions; the same set would be rejected again, so Retry generates a new one.
           throw new StepFailure('saving', "The new questions couldn't be saved. Your old questions are unchanged.", {
@@ -547,19 +591,28 @@ export class QuizBuildJob {
     }
 
     // Backend requests aren't aborted on cancel: they finish, then any deck they made is deleted.
-    this.activate('saving', 'Saving your deck');
-    try {
-      this.deck = await createDeck({
-        title: source.title.trim(),
-        subject: source.subject.trim(),
-        level: source.level,
-        sourceFileRef: source.file.name,
-        // Stored so the deck's questions can be regenerated later.
-        parsedContent: JSON.stringify(this.parsed),
-      });
-    } catch (err) {
-      this.throwIfCancelled();
-      throw new StepFailure('saving', describeBackendError(err), { type: 'retry', from: 'saving' });
+    // Creating the deck uses up the ticket, so a deck kept from a failed question save is reused.
+    if (!this.deck) {
+      this.activate('saving', 'Saving your deck');
+      try {
+        this.deck = await this.withTicket('saving', isBackendTicketError, (ticket) =>
+          createDeck({
+            title: source.title.trim(),
+            subject: source.subject.trim(),
+            level: source.level,
+            sourceFileRef: source.file.name,
+            // Stored so the deck's questions can be regenerated later.
+            parsedContent: JSON.stringify(this.parsed),
+            ticketId: ticket.ticketId,
+          })
+        );
+      } catch (err) {
+        this.throwIfCancelled();
+        if (err instanceof StepFailure) {
+          throw err;
+        }
+        throw new StepFailure('saving', describeBackendError(err), { type: 'retry', from: 'saving' });
+      }
     }
     const deck = this.deck;
     await this.deleteDeckIfCancelled(deck);
@@ -570,12 +623,11 @@ export class QuizBuildJob {
       saved = await bulkCreateQuestions(deck.id, { questions: payloads });
     } catch (err) {
       if (__DEV__) {
-        console.log('[Upload] saving questions failed; deleting the new deck', err instanceof Error ? err.message : '');
+        console.log('[Upload] saving questions failed; keeping the new deck for Retry', err instanceof Error ? err.message : '');
       }
-      // Don't leave an empty deck behind; Retry creates it again.
-      this.deck = null;
-      await deleteDeck(deck.id).catch(() => undefined);
-      this.throwIfCancelled();
+      // The deck used up the ticket, so Retry saves the questions into it rather than creating
+      // another. If the user gives up instead, cancel() deletes it (no empty deck is left behind).
+      await this.deleteDeckIfCancelled(deck);
       throw new StepFailure('saving', 'Saving the questions failed. Please try again.', { type: 'retry', from: 'saving' });
     }
     await this.deleteDeckIfCancelled(deck);
@@ -601,10 +653,16 @@ export class QuizBuildJob {
     this.stopRunningClock();
     this.status = 'done';
     this.stopWatchingAppState();
+    // The save used the ticket up: nothing to release.
+    if (this.ticket) {
+      forgetTicket(this.options.userId, this.ticket.ticketId);
+      this.ticket = null;
+    }
     this.emit();
     if (this.result) {
       this.onSaved(this.result);
     }
+    this.options.onSettled?.();
   }
 
   private fail(err: unknown): void {
@@ -634,11 +692,84 @@ export class QuizBuildJob {
     this.status = 'failed';
     this.stopWatchingAppState();
     this.emit();
+    this.options.onSettled?.();
   }
 
   /** Checking is part of the generate job, so it retries from writing. */
   private retryStepFor(step: BuildStepId): BuildStepId {
     return step === 'checking' ? 'writing' : step;
+  }
+
+  // ---- generation ticket ----
+
+  /**
+   * Runs a call that needs the ticket. The ticket is requested if there is none yet, and renewed
+   * (the old one released) if it has expired or the call is refused with a ticket error; at most
+   * one renewal per call, after which the error goes to the caller.
+   */
+  private async withTicket<T>(
+    step: BuildStepId,
+    isTicketError: (err: unknown) => boolean,
+    call: (ticket: HeldTicket) => Promise<T>
+  ): Promise<T> {
+    let renewed = false;
+    if (this.ticket && isTicketExpired(this.ticket)) {
+      await this.renewTicket(step);
+      renewed = true;
+    } else if (!this.ticket) {
+      await this.renewTicket(step);
+    }
+    try {
+      return await call(this.ticket as HeldTicket);
+    } catch (err) {
+      if (this.cancelled || renewed || !isTicketError(err)) {
+        throw err;
+      }
+      if (__DEV__) {
+        console.log('[ticket] refused; requesting a new one', err instanceof Error ? err.message : '');
+      }
+      await this.renewTicket(step);
+      return call(this.ticket as HeldTicket);
+    }
+  }
+
+  /** Releases the current ticket (if any) and requests a new one. QUOTA_EXCEEDED fails with 'quota'. */
+  private async renewTicket(step: BuildStepId): Promise<void> {
+    this.dropTicket();
+    const source = this.source;
+    let ticket: HeldTicket;
+    try {
+      ticket = await acquireTicket(
+        this.options.userId,
+        source.kind === 'upload' ? 'UPLOAD' : 'REGENERATE',
+        source.kind === 'regenerate' ? source.deck.id : undefined,
+        this.options.onQuota
+      );
+    } catch (err) {
+      this.throwIfCancelled();
+      if (isQuotaExceeded(err)) {
+        const quota = quotaExceededFrom(err);
+        if (quota) {
+          this.options.onQuota?.(quota);
+        }
+        throw new StepFailure(step, QUOTA_EXCEEDED_MESSAGE, { type: 'quota' });
+      }
+      throw new StepFailure(step, describeBackendError(err), { type: 'retry', from: this.retryStepFor(step) });
+    }
+    if (this.cancelled) {
+      // Cancelled while the request was in flight: give it straight back.
+      releaseTicket(this.options.userId, ticket.ticketId);
+      throw new RunCancelled();
+    }
+    this.ticket = ticket;
+  }
+
+  /** Releases the ticket (fire-and-forget) and forgets it. */
+  private dropTicket(): void {
+    if (this.ticket) {
+      releaseTicket(this.options.userId, this.ticket.ticketId);
+      this.ticket = null;
+    }
   }
 
   // ---- jobs ----
@@ -663,6 +794,14 @@ export class QuizBuildJob {
   /** Errors from POST /…/jobs: the request was refused before a job was created. */
   private createFailure(step: JobStep, err: unknown): StepFailure {
     const retry: BuildFailureAction = { type: 'retry', from: step };
+    // Already decided (e.g. the quota is used up while renewing the ticket).
+    if (err instanceof StepFailure) {
+      return err;
+    }
+    // Still refused after one renewal: checked before the 4xx rejection below ("couldn't read this file").
+    if (isParserTicketError(err)) {
+      return new StepFailure(step, TICKET_REFUSED_MESSAGE, retry);
+    }
     if (isTooManyJobs(err)) {
       return new StepFailure(step, TOO_MANY_JOBS_MESSAGE, retry);
     }

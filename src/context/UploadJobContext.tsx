@@ -12,6 +12,7 @@ import React, {
 import { BuildResult, BuildSource, BuildState, QuizBuildJob } from '../services/quizBuildJob';
 import { useAuth } from './AuthContext';
 import { useDecks } from './DecksContext';
+import { useQuota } from './QuotaContext';
 
 /** The live state of a QuizBuildJob (null when there is none). */
 export function useQuizBuildState(job: QuizBuildJob | null): BuildState | null {
@@ -31,7 +32,7 @@ interface UploadJobContextValue {
   retry: () => void;
   /** Cancels the job and goes back to the picker. */
   cancel: () => void;
-  /** Clears a finished or failed upload, back to the picker. */
+  /** Clears a finished or failed upload, back to the picker (a failed one gives its ticket back). */
   dismiss: () => void;
   /** Upload reports whether it's focused, so the "ready" toast only shows on other tabs. */
   setUploadFocused: (focused: boolean) => void;
@@ -51,6 +52,7 @@ const READY_TOAST_MS = 6_000;
 export function UploadJobProvider({ children }: PropsWithChildren) {
   const { userId } = useAuth();
   const { upsertDeck } = useDecks();
+  const { applyQuota, refresh: refreshQuota } = useQuota();
   const [job, setJob] = useState<QuizBuildJob | null>(null);
   const state = useQuizBuildState(job);
   const uploadFocusedRef = useRef(false);
@@ -89,14 +91,20 @@ export function UploadJobProvider({ children }: PropsWithChildren) {
 
   const start = useCallback(
     (source: UploadSource) => {
-      if (jobRef.current?.getState().status === 'running') {
+      if (!userId || jobRef.current?.getState().status === 'running') {
         return; // Only one upload at a time.
       }
-      const next = new QuizBuildJob(source, handleSaved);
+      const next = new QuizBuildJob(source, handleSaved, {
+        userId,
+        onQuota: applyQuota,
+        onSettled: () => {
+          refreshQuota();
+        },
+      });
       replaceJob(next);
       next.start();
     },
-    [handleSaved, replaceJob]
+    [userId, handleSaved, replaceJob, applyQuota, refreshQuota]
   );
 
   const retry = useCallback(() => jobRef.current?.retry(), []);
@@ -107,7 +115,12 @@ export function UploadJobProvider({ children }: PropsWithChildren) {
   }, [replaceJob]);
 
   const dismiss = useCallback(() => {
-    if (jobRef.current && jobRef.current.getState().status !== 'running') {
+    const current = jobRef.current;
+    if (current && current.getState().status !== 'running') {
+      // A failed upload the user gives up on: release its ticket (and any half-saved deck).
+      if (current.getState().status === 'failed') {
+        current.cancel();
+      }
       replaceJob(null);
     }
     hideReadyToast();

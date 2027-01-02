@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { deleteDeck, renameDeck } from '../api/backendApi';
 import { describeBackendError } from '../api/errors';
 import {
+  AdBanner,
   BottomSheet,
   Card,
   DeckTile,
@@ -398,6 +399,8 @@ export function LibraryScreen({ navigation }: Props) {
         }}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
       />
+      {/* Free users: a 320×50 banner above the tab bar (no space until an ad has loaded). */}
+      <AdBanner />
       {modals}
       <Toast message={toast} />
     </SafeAreaView>
