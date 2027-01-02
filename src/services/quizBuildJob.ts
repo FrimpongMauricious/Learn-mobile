@@ -200,8 +200,10 @@ function ratio(done: unknown, total: unknown): number | null {
 
 /**
  * The Reading bar from detail, in two phases so it never jumps back: pages fill 0–40% and images
- * 40–100%. A file with no images (images_total 0) fills the whole bar with pages. Until
- * reading_images starts the parser doesn't say whether there are images, so pages use the 40% share.
+ * 40–100%. The parser sends images_total from the first poll (0 when the file has no images; it may
+ * only go down later), so a file with no images fills the whole bar with pages. An older parser
+ * leaves images_total out until reading_images starts; then pages use the 40% share, as for a file
+ * with images.
  */
 function readingProgress(job: ParserJob<unknown>): number | null {
   const detail = job.detail as ParseJobDetail | null;
@@ -209,17 +211,17 @@ function readingProgress(job: ParserJob<unknown>): number | null {
     return null;
   }
   const pages = ratio(detail.pages_done, detail.pages_total);
-  const images = ratio(detail.images_done, detail.images_total);
-  const imagesTotal = detail.images_total;
-  if (imagesTotal === 0) {
-    return pages;
+  if (detail.images_total === 0) {
+    return job.stage === 'finishing' ? 1 : pages;
   }
-  if (job.stage === 'reading_images' || (isCount(imagesTotal) && imagesTotal > 0)) {
+  if (job.stage === 'reading_images') {
+    const images = ratio(detail.images_done, detail.images_total);
     return PAGES_SHARE_WITH_IMAGES + (images ?? 0) * (1 - PAGES_SHARE_WITH_IMAGES);
   }
   if (job.stage === 'finishing') {
     return 1;
   }
+  // Reading pages: images still to come (images_total > 0), or not known yet (older parser).
   return pages === null ? null : pages * PAGES_SHARE_WITH_IMAGES;
 }
 
