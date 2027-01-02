@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  TextInputInstance,
   View,
   ViewStyle,
 } from 'react-native';
@@ -14,8 +15,11 @@ import { Palette } from '../theme/colors';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { useThemedStyles } from '../theme/useThemedStyles';
+import { useRevealFocusedInput } from './FormScrollView';
 
 interface TextFieldProps {
+  /** The input, e.g. to focus it from the previous field's "next" key. */
+  ref?: React.Ref<TextInputInstance>;
   /** Shown above the input. Omit for a bare input (e.g. inside a dialog). */
   label?: string;
   value: string;
@@ -29,6 +33,7 @@ interface TextFieldProps {
   editable?: boolean;
   autoFocus?: boolean;
   selectTextOnFocus?: boolean;
+  /** "next" keeps the keyboard open on submit so onSubmitEditing can focus the next field. */
   returnKeyType?: ReturnKeyTypeOptions;
   onSubmitEditing?: () => void;
   style?: StyleProp<ViewStyle>;
@@ -36,6 +41,7 @@ interface TextFieldProps {
 
 /** Label above a 52-high input; the border turns selectedBorder while focused. */
 export function TextField({
+  ref,
   label,
   value,
   onChangeText,
@@ -55,11 +61,13 @@ export function TextField({
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const [isFocused, setIsFocused] = useState(false);
+  const revealFocusedInput = useRevealFocusedInput();
 
   return (
     <View style={[styles.container, style]}>
       {!!label && <Text style={styles.label}>{label}</Text>}
       <TextInput
+        ref={ref}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
@@ -73,7 +81,11 @@ export function TextField({
         selectTextOnFocus={selectTextOnFocus}
         returnKeyType={returnKeyType}
         onSubmitEditing={onSubmitEditing}
-        onFocus={() => setIsFocused(true)}
+        submitBehavior={returnKeyType === 'next' ? 'submit' : 'blurAndSubmit'}
+        onFocus={() => {
+          setIsFocused(true);
+          revealFocusedInput();
+        }}
         onBlur={() => setIsFocused(false)}
         selectionColor={colors.selectedBorder}
         accessibilityLabel={label}

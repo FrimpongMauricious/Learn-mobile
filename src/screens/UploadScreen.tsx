@@ -2,14 +2,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import * as DocumentPicker from 'expo-document-picker';
 import { useFocusEffect } from '@react-navigation/native';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInputInstance, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { wakeParser } from '../api/parserApi';
 import {
   Button,
   ErrorBanner,
+  FormScrollView,
   InfoBanner,
   QuestionCountPicker,
   QuizBuildProgress,
@@ -82,6 +83,8 @@ export function UploadScreen({ navigation }: Props) {
   const [subject, setSubject] = useState('');
   const [level, setLevel] = useState<Level | null>(null);
   const [pickerError, setPickerError] = useState<string | null>(null);
+  const subjectRef = useRef<TextInputInstance>(null);
+  const customCountRef = useRef<TextInputInstance>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -286,7 +289,19 @@ export function UploadScreen({ navigation }: Props) {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <FormScrollView
+        contentContainerStyle={styles.content}
+        footer={
+          <View style={styles.bottomBar}>
+            <Button
+              title={targetCount !== null ? `Generate ${targetCount} questions` : 'Generate questions'}
+              icon="sparkles"
+              onPress={handleGenerate}
+              disabled={!isFormValid || upload.isRunning}
+            />
+          </View>
+        }
+      >
         <Text style={styles.heading}>New deck</Text>
         <Text style={styles.subheading}>Upload a file and we'll turn it into a quiz.</Text>
 
@@ -329,23 +344,37 @@ export function UploadScreen({ navigation }: Props) {
 
         {!!pickerError && <ErrorBanner variant="inline" message={pickerError} style={styles.pickerError} />}
 
-        <TextField label="Title" value={title} onChangeText={setTitle} placeholder="e.g. Cell Biology Ch. 4" maxLength={200} />
-        <TextField label="Subject" value={subject} onChangeText={setSubject} placeholder="e.g. Biology" maxLength={100} />
+        <TextField
+          label="Title"
+          value={title}
+          onChangeText={setTitle}
+          placeholder="e.g. Cell Biology Ch. 4"
+          maxLength={200}
+          returnKeyType="next"
+          onSubmitEditing={() => subjectRef.current?.focus()}
+        />
+        {/* Level and the count chips come next; only the Custom number is another text field. */}
+        <TextField
+          ref={subjectRef}
+          label="Subject"
+          value={subject}
+          onChangeText={setSubject}
+          placeholder="e.g. Biology"
+          maxLength={100}
+          returnKeyType={questionCount.choice === 'custom' ? 'next' : 'done'}
+          onSubmitEditing={() => customCountRef.current?.focus()}
+        />
 
         <Text style={styles.fieldLabel}>Level</Text>
         <SegmentedControl options={LEVEL_OPTIONS} value={level} onChange={setLevel} style={styles.levelControl} />
 
-        <QuestionCountPicker value={questionCount} onChange={handleQuestionCountChange} />
-      </ScrollView>
-
-      <View style={styles.bottomBar}>
-        <Button
-          title={targetCount !== null ? `Generate ${targetCount} questions` : 'Generate questions'}
-          icon="sparkles"
-          onPress={handleGenerate}
-          disabled={!isFormValid || upload.isRunning}
+        <QuestionCountPicker
+          value={questionCount}
+          onChange={handleQuestionCountChange}
+          inputRef={customCountRef}
+          onSubmitEditing={handleGenerate}
         />
-      </View>
+      </FormScrollView>
     </SafeAreaView>
   );
 }

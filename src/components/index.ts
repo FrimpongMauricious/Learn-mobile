@@ -8,6 +8,7 @@ export * from './Dialog';
 export * from './DifficultyBadge';
 export * from './EmptyState';
 export * from './ErrorBanner';
+export * from './FormScrollView';
 export * from './IconButton';
 export * from './InfoBanner';
 export * from './LoadingOverlay';

@@ -1,9 +1,17 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { Button, Card, DeckTile, InfoBanner, QuestionCountPicker, QuizBuildProgress } from '../components';
+import {
+  Button,
+  Card,
+  DeckTile,
+  FormScrollView,
+  InfoBanner,
+  QuestionCountPicker,
+  QuizBuildProgress,
+} from '../components';
 import { useDecks } from '../context/DecksContext';
 import { useQuizBuildState } from '../context/UploadJobContext';
 import { LibraryStackParamList } from '../navigation/types';
@@ -102,7 +110,26 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <FormScrollView
+        contentContainerStyle={styles.content}
+        footer={
+          <View style={styles.footer}>
+            <Button
+              title="Cancel"
+              variant="secondary"
+              onPress={() => navigation.goBack()}
+              style={styles.footerButton}
+            />
+            <Button
+              title="Regenerate"
+              icon="refresh"
+              onPress={handleRegenerate}
+              disabled={targetCount === null}
+              style={styles.footerButton}
+            />
+          </View>
+        }
+      >
         <Card style={styles.deckCard}>
           <DeckTile title={deck.title} />
           <View style={styles.flexText}>
@@ -120,24 +147,8 @@ export function RegenerateQuestionsScreen({ route, navigation }: Props) {
           Your quiz history is kept.
         </Text>
 
-        <QuestionCountPicker value={questionCount} onChange={setQuestionCount} />
-      </ScrollView>
-
-      <View style={styles.footer}>
-        <Button
-          title="Cancel"
-          variant="secondary"
-          onPress={() => navigation.goBack()}
-          style={styles.footerButton}
-        />
-        <Button
-          title="Regenerate"
-          icon="refresh"
-          onPress={handleRegenerate}
-          disabled={targetCount === null}
-          style={styles.footerButton}
-        />
-      </View>
+        <QuestionCountPicker value={questionCount} onChange={setQuestionCount} onSubmitEditing={handleRegenerate} />
+      </FormScrollView>
     </SafeAreaView>
   );
 }

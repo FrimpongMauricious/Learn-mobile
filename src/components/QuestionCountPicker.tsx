@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInputInstance, View } from 'react-native';
 import { Palette } from '../theme/colors';
 import { MIN_TOUCH, radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
@@ -44,10 +44,14 @@ export function Chip({ label, selected, onPress, disabled = false }: ChipProps) 
 interface QuestionCountPickerProps {
   value: QuestionCountValue;
   onChange: (value: QuestionCountValue) => void;
+  /** The Custom number input (shown only while Custom is selected), e.g. to focus it. */
+  inputRef?: React.Ref<TextInputInstance>;
+  /** The keyboard's "done" key on the Custom number input, e.g. to submit the form. */
+  onSubmitEditing?: () => void;
 }
 
 /** "Number of questions": chips for 5–40 plus Custom, which opens a 1–50 numeric input. */
-export function QuestionCountPicker({ value, onChange }: QuestionCountPickerProps) {
+export function QuestionCountPicker({ value, onChange, inputRef, onSubmitEditing }: QuestionCountPickerProps) {
   const styles = useThemedStyles(makeStyles);
   const isCustom = value.choice === 'custom';
   const customError =
@@ -72,12 +76,15 @@ export function QuestionCountPicker({ value, onChange }: QuestionCountPickerProp
 
       {isCustom && (
         <TextField
+          ref={inputRef}
           label={`Custom number (${MIN_QUESTION_COUNT}–${MAX_QUESTION_COUNT})`}
           value={value.customText}
           onChangeText={(text) => onChange({ ...value, customText: text.replace(/[^0-9]/g, '') })}
           placeholder="e.g. 15"
           keyboardType="number-pad"
           maxLength={2}
+          returnKeyType="done"
+          onSubmitEditing={onSubmitEditing}
           error={customError}
         />
       )}

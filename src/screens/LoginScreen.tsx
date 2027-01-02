@@ -1,8 +1,8 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInputInstance, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { BrandMark, Button, ErrorBanner, InfoBanner, TextField } from '../components';
+import { BrandMark, Button, ErrorBanner, FormScrollView, InfoBanner, TextField } from '../components';
 import { useAuth } from '../context/AuthContext';
 import { AuthStackParamList } from '../navigation/types';
 import { Palette } from '../theme/colors';
@@ -19,8 +19,14 @@ export function LoginScreen({ navigation }: Props) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const passwordRef = useRef<TextInputInstance>(null);
+
+  const canSubmit = !!email && !!password && !isSubmitting;
 
   const handleSubmit = async () => {
+    if (!canSubmit) {
+      return;
+    }
     setError(null);
     setIsSubmitting(true);
     try {
@@ -34,53 +40,56 @@ export function LoginScreen({ navigation }: Props) {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <BrandMark />
-          <Text style={styles.heading}>Your slides, turned into a game.</Text>
-          <Text style={styles.subtitle}>Log in to keep studying.</Text>
+      <FormScrollView contentContainerStyle={styles.content}>
+        <BrandMark />
+        <Text style={styles.heading}>Your slides, turned into a game.</Text>
+        <Text style={styles.subtitle}>Log in to keep studying.</Text>
 
-          <TextField
-            label="Email"
-            value={email}
-            onChangeText={setEmail}
-            placeholder="you@school.edu"
-            keyboardType="email-address"
-            autoCapitalize="none"
-          />
-          <TextField
-            label="Password"
-            value={password}
-            onChangeText={setPassword}
-            placeholder="At least 8 characters"
-            secureTextEntry
-            autoCapitalize="none"
-          />
+        <TextField
+          label="Email"
+          value={email}
+          onChangeText={setEmail}
+          placeholder="you@school.edu"
+          keyboardType="email-address"
+          autoCapitalize="none"
+          returnKeyType="next"
+          onSubmitEditing={() => passwordRef.current?.focus()}
+        />
+        <TextField
+          ref={passwordRef}
+          label="Password"
+          value={password}
+          onChangeText={setPassword}
+          placeholder="At least 8 characters"
+          secureTextEntry
+          autoCapitalize="none"
+          returnKeyType="go"
+          onSubmitEditing={handleSubmit}
+        />
 
-          {!!error && <ErrorBanner variant="inline" message={error} />}
-          {!error && !!sessionNotice && <InfoBanner message={sessionNotice} />}
+        {!!error && <ErrorBanner variant="inline" message={error} />}
+        {!error && !!sessionNotice && <InfoBanner message={sessionNotice} />}
 
-          <Button
-            title="Log in"
-            onPress={handleSubmit}
-            disabled={!email || !password}
-            loading={isSubmitting}
-            style={styles.submitButton}
-          />
+        <Button
+          title="Log in"
+          onPress={handleSubmit}
+          disabled={!email || !password}
+          loading={isSubmitting}
+          style={styles.submitButton}
+        />
 
-          <View style={styles.footer}>
-            <Pressable
-              onPress={() => navigation.navigate('Register')}
-              style={styles.linkRow}
-              accessibilityRole="link"
-            >
-              <Text style={styles.linkText}>
-                New here? <Text style={styles.linkAccent}>Create an account</Text>
-              </Text>
-            </Pressable>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+        <View style={styles.footer}>
+          <Pressable
+            onPress={() => navigation.navigate('Register')}
+            style={styles.linkRow}
+            accessibilityRole="link"
+          >
+            <Text style={styles.linkText}>
+              New here? <Text style={styles.linkAccent}>Create an account</Text>
+            </Text>
+          </Pressable>
+        </View>
+      </FormScrollView>
     </SafeAreaView>
   );
 }
@@ -90,9 +99,6 @@ export const makeAuthStyles = (colors: Palette) =>
     container: {
       flex: 1,
       backgroundColor: colors.bg,
-    },
-    flex: {
-      flex: 1,
     },
     content: {
       flexGrow: 1,

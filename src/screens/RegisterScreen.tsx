@@ -1,8 +1,8 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Pressable, Text, TextInputInstance, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { BrandMark, Button, ErrorBanner, TextField } from '../components';
+import { BrandMark, Button, ErrorBanner, FormScrollView, TextField } from '../components';
 import { useAuth } from '../context/AuthContext';
 import { AuthStackParamList } from '../navigation/types';
 import { useThemedStyles } from '../theme/useThemedStyles';
@@ -37,8 +37,14 @@ export function RegisterScreen({ navigation }: Props) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const usernameRef = useRef<TextInputInstance>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
+  const confirmPasswordRef = useRef<TextInputInstance>(null);
 
   const handleSubmit = async () => {
+    if (isSubmitting) {
+      return;
+    }
     const validationError = validate(email.trim(), username.trim(), password, confirmPassword);
     if (validationError) {
       setError(validationError);
@@ -58,57 +64,66 @@ export function RegisterScreen({ navigation }: Props) {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <BrandMark />
-          <Text style={styles.heading}>Create your account</Text>
-          <Text style={styles.subtitle}>Start turning your slides into quizzes.</Text>
+      <FormScrollView contentContainerStyle={styles.content}>
+        <BrandMark />
+        <Text style={styles.heading}>Create your account</Text>
+        <Text style={styles.subtitle}>Start turning your slides into quizzes.</Text>
 
-          <TextField
-            label="Email"
-            value={email}
-            onChangeText={setEmail}
-            placeholder="you@school.edu"
-            keyboardType="email-address"
-            autoCapitalize="none"
-          />
-          <TextField
-            label="Username"
-            value={username}
-            onChangeText={setUsername}
-            placeholder="yourname"
-            autoCapitalize="none"
-          />
-          <TextField
-            label="Password"
-            value={password}
-            onChangeText={setPassword}
-            placeholder="At least 8 characters"
-            secureTextEntry
-            autoCapitalize="none"
-          />
-          <TextField
-            label="Confirm password"
-            value={confirmPassword}
-            onChangeText={setConfirmPassword}
-            placeholder="Re-enter your password"
-            secureTextEntry
-            autoCapitalize="none"
-          />
+        <TextField
+          label="Email"
+          value={email}
+          onChangeText={setEmail}
+          placeholder="you@school.edu"
+          keyboardType="email-address"
+          autoCapitalize="none"
+          returnKeyType="next"
+          onSubmitEditing={() => usernameRef.current?.focus()}
+        />
+        <TextField
+          ref={usernameRef}
+          label="Username"
+          value={username}
+          onChangeText={setUsername}
+          placeholder="yourname"
+          autoCapitalize="none"
+          returnKeyType="next"
+          onSubmitEditing={() => passwordRef.current?.focus()}
+        />
+        <TextField
+          ref={passwordRef}
+          label="Password"
+          value={password}
+          onChangeText={setPassword}
+          placeholder="At least 8 characters"
+          secureTextEntry
+          autoCapitalize="none"
+          returnKeyType="next"
+          onSubmitEditing={() => confirmPasswordRef.current?.focus()}
+        />
+        <TextField
+          ref={confirmPasswordRef}
+          label="Confirm password"
+          value={confirmPassword}
+          onChangeText={setConfirmPassword}
+          placeholder="Re-enter your password"
+          secureTextEntry
+          autoCapitalize="none"
+          returnKeyType="go"
+          onSubmitEditing={handleSubmit}
+        />
 
-          {!!error && <ErrorBanner variant="inline" message={error} />}
+        {!!error && <ErrorBanner variant="inline" message={error} />}
 
-          <Button title="Create account" onPress={handleSubmit} loading={isSubmitting} style={styles.submitButton} />
+        <Button title="Create account" onPress={handleSubmit} loading={isSubmitting} style={styles.submitButton} />
 
-          <View style={styles.footer}>
-            <Pressable onPress={() => navigation.navigate('Login')} style={styles.linkRow} accessibilityRole="link">
-              <Text style={styles.linkText}>
-                Already have an account? <Text style={styles.linkAccent}>Log in</Text>
-              </Text>
-            </Pressable>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+        <View style={styles.footer}>
+          <Pressable onPress={() => navigation.navigate('Login')} style={styles.linkRow} accessibilityRole="link">
+            <Text style={styles.linkText}>
+              Already have an account? <Text style={styles.linkAccent}>Log in</Text>
+            </Text>
+          </Pressable>
+        </View>
+      </FormScrollView>
     </SafeAreaView>
   );
 }

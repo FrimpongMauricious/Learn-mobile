@@ -2,9 +2,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, ErrorBanner, InfoBanner } from '../../components';
+import { Button, Card, ErrorBanner, FormScrollView, InfoBanner } from '../../components';
 import { BATTLE_CODE_LENGTH, CodeInput } from '../../components/battle';
 import { useAuth } from '../../context/AuthContext';
 import { useDecks } from '../../context/DecksContext';
@@ -36,6 +36,10 @@ import { DeckPickerSheet } from './DeckPickerSheet';
 type Props = NativeStackScreenProps<BattleStackParamList, 'BattleHome'>;
 
 // The defaults a new battle starts with; the host can change them in the lobby.
+/** Space kept below the code boxes while typing: the error line plus the "Join battle" button. */
+// error line (8 + ~20) + button gap (16) + Button height (56) + breathing room (16)
+const JOIN_FOCUS_MARGIN = spacing.sm + 20 + spacing.lg + 56 + spacing.lg;
+
 const HOW_IT_WORKS = [
   { value: `${MIN_BATTLE_QUESTIONS}–${MAX_BATTLE_QUESTIONS}`, label: 'questions · host chooses' },
   { value: `${MIN_BATTLE_SECONDS}–${MAX_BATTLE_SECONDS}s`, label: 'per question · host chooses' },
@@ -200,83 +204,82 @@ export function BattleHomeScreen({ navigation, route }: Props) {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <Text style={styles.title}>Battle</Text>
-          <Text style={styles.subtitle}>Quiz your friends live on the same deck.</Text>
+      {/* The margin keeps the error line and "Join battle" visible above the keyboard too. */}
+      <FormScrollView contentContainerStyle={styles.content} focusMargin={JOIN_FOCUS_MARGIN}>
+        <Text style={styles.title}>Battle</Text>
+        <Text style={styles.subtitle}>Quiz your friends live on the same deck.</Text>
 
-          {!!error && (
-            <ErrorBanner
-              message={error}
-              onRetry={retryRef.current ? () => retryRef.current?.() : undefined}
-              style={styles.error}
-            />
+        {!!error && (
+          <ErrorBanner
+            message={error}
+            onRetry={retryRef.current ? () => retryRef.current?.() : undefined}
+            style={styles.error}
+          />
+        )}
+        {!!notice && !error && <InfoBanner message={notice} style={styles.error} />}
+
+        {/* Always-dark host card; the circles sit in the corners, clear of the text. */}
+        <View style={styles.hostCard}>
+          <View style={[styles.circle, styles.circleTop]} pointerEvents="none" />
+          <View style={[styles.circle, styles.circleBottom]} pointerEvents="none" />
+
+          <View style={styles.hostIcon}>
+            <Ionicons name="flash-outline" size={24} color={fixedColors.heroInk} />
+          </View>
+          <Text style={styles.hostTitle}>Host a battle</Text>
+          <Text style={styles.hostBody}>Pick a deck, share the code, and race up to 5 friends.</Text>
+          <Pressable
+            onPress={() => setPickerOpen(true)}
+            disabled={!hasDecks || busy}
+            style={({ pressed }) => [
+              styles.hostButton,
+              (!hasDecks || busy) && styles.disabled,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !hasDecks || busy }}
+          >
+            <Text style={styles.hostButtonText}>Choose a deck</Text>
+            <Ionicons name="arrow-forward" size={20} color={fixedColors.heroInk} />
+          </Pressable>
+          {!hasDecks && (
+            <Text style={styles.hostHint}>
+              {decks === null ? 'Loading your decks…' : 'Upload a deck first to host a battle.'}
+            </Text>
           )}
-          {!!notice && !error && <InfoBanner message={notice} style={styles.error} />}
+        </View>
 
-          {/* Always-dark host card; the circles sit in the corners, clear of the text. */}
-          <View style={styles.hostCard}>
-            <View style={[styles.circle, styles.circleTop]} pointerEvents="none" />
-            <View style={[styles.circle, styles.circleBottom]} pointerEvents="none" />
+        <Card style={styles.joinCard}>
+          <Text style={styles.joinTitle}>Join a battle</Text>
+          <Text style={styles.joinBody}>Enter the 5-letter code from your host.</Text>
+          <CodeInput value={code} onChange={handleCodeChange} onSubmit={handleJoin} />
+          {!!joinError && (
+            <Text style={styles.joinError} accessibilityLiveRegion="polite">
+              {joinError}
+            </Text>
+          )}
+          <Button
+            title="Join battle"
+            variant="violet"
+            onPress={handleJoin}
+            disabled={!canJoin}
+            loading={busy && code.length === BATTLE_CODE_LENGTH}
+            style={styles.joinButton}
+          />
+        </Card>
 
-            <View style={styles.hostIcon}>
-              <Ionicons name="flash-outline" size={24} color={fixedColors.heroInk} />
-            </View>
-            <Text style={styles.hostTitle}>Host a battle</Text>
-            <Text style={styles.hostBody}>Pick a deck, share the code, and race up to 5 friends.</Text>
-            <Pressable
-              onPress={() => setPickerOpen(true)}
-              disabled={!hasDecks || busy}
-              style={({ pressed }) => [
-                styles.hostButton,
-                (!hasDecks || busy) && styles.disabled,
-                pressed && styles.pressed,
-              ]}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: !hasDecks || busy }}
-            >
-              <Text style={styles.hostButtonText}>Choose a deck</Text>
-              <Ionicons name="arrow-forward" size={20} color={fixedColors.heroInk} />
-            </Pressable>
-            {!hasDecks && (
-              <Text style={styles.hostHint}>
-                {decks === null ? 'Loading your decks…' : 'Upload a deck first to host a battle.'}
+        <Text style={styles.sectionTitle}>How it works</Text>
+        <View style={styles.statsRow}>
+          {HOW_IT_WORKS.map((item) => (
+            <Card key={item.label} style={styles.statCard}>
+              <Text style={styles.statValue}>{item.value}</Text>
+              <Text style={styles.statLabel} numberOfLines={2}>
+                {item.label}
               </Text>
-            )}
-          </View>
-
-          <Card style={styles.joinCard}>
-            <Text style={styles.joinTitle}>Join a battle</Text>
-            <Text style={styles.joinBody}>Enter the 5-letter code from your host.</Text>
-            <CodeInput value={code} onChange={handleCodeChange} onSubmit={handleJoin} />
-            {!!joinError && (
-              <Text style={styles.joinError} accessibilityLiveRegion="polite">
-                {joinError}
-              </Text>
-            )}
-            <Button
-              title="Join battle"
-              variant="violet"
-              onPress={handleJoin}
-              disabled={!canJoin}
-              loading={busy && code.length === BATTLE_CODE_LENGTH}
-              style={styles.joinButton}
-            />
-          </Card>
-
-          <Text style={styles.sectionTitle}>How it works</Text>
-          <View style={styles.statsRow}>
-            {HOW_IT_WORKS.map((item) => (
-              <Card key={item.label} style={styles.statCard}>
-                <Text style={styles.statValue}>{item.value}</Text>
-                <Text style={styles.statLabel} numberOfLines={2}>
-                  {item.label}
-                </Text>
-              </Card>
-            ))}
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+            </Card>
+          ))}
+        </View>
+      </FormScrollView>
 
       <DeckPickerSheet
         visible={pickerOpen}
@@ -305,9 +308,6 @@ const makeStyles = (colors: Palette, scheme: ColorScheme) =>
     container: {
       flex: 1,
       backgroundColor: colors.bg,
-    },
-    flex: {
-      flex: 1,
     },
     content: {
       paddingHorizontal: screenPadding.default,

@@ -4,6 +4,7 @@ import { Palette } from '../../theme/colors';
 import { radius, spacing } from '../../theme/spacing';
 import { fonts } from '../../theme/typography';
 import { useThemedStyles } from '../../theme/useThemedStyles';
+import { useRevealFocusedInput } from '../FormScrollView';
 
 export const BATTLE_CODE_LENGTH = 5;
 
@@ -26,6 +27,7 @@ export function CodeInput({ value, onChange, onSubmit }: CodeInputProps) {
   const styles = useThemedStyles(makeStyles);
   const inputRef = useRef<TextInputInstance>(null);
   const [focused, setFocused] = useState(false);
+  const revealFocusedInput = useRevealFocusedInput();
 
   // The box the next character goes into (the last box when full).
   const activeIndex = Math.min(value.length, BATTLE_CODE_LENGTH - 1);
@@ -47,7 +49,10 @@ export function CodeInput({ value, onChange, onSubmit }: CodeInputProps) {
         ref={inputRef}
         value={value}
         onChangeText={(text) => onChange(sanitizeBattleCode(text))}
-        onFocus={() => setFocused(true)}
+        onFocus={() => {
+          setFocused(true);
+          revealFocusedInput();
+        }}
         onBlur={() => setFocused(false)}
         onSubmitEditing={onSubmit}
         autoCapitalize="characters"

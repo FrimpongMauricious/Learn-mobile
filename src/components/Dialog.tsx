@@ -1,5 +1,5 @@
 import React from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Palette } from '../theme/colors';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
@@ -54,7 +54,8 @@ export function Dialog({
     >
       <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable style={styles.scrim} onPress={handleCancel} />
-        <View style={styles.dialog} accessibilityViewIsModal>
+        {/* Tapping the dialog (not a button or the input) closes the keyboard; the scrim cancels. */}
+        <Pressable style={styles.dialog} onPress={Keyboard.dismiss} accessible={false} accessibilityViewIsModal>
           <Text style={styles.title}>{title}</Text>
           {!!message && <Text style={styles.message}>{message}</Text>}
           {children}
@@ -76,7 +77,7 @@ export function Dialog({
               style={styles.button}
             />
           </View>
-        </View>
+        </Pressable>
       </KeyboardAvoidingView>
     </Modal>
   );
