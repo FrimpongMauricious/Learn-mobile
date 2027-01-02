@@ -10,6 +10,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { AppState } from 'react-native';
 import {
   getMe,
   login as loginRequest,
@@ -78,6 +79,11 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  /**
+   * Re-fetches the signed-in user (GET /api/users/me), e.g. after a purchase. Also runs on its own
+   * after login and whenever the app returns to the foreground. Never throws.
+   */
+  refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -88,6 +94,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const userRef = useRef<User | null>(null);
   const loggingOutRef = useRef(false);
+  const refreshingRef = useRef<Promise<void> | null>(null);
 
   const applyUser = useCallback((next: User | null) => {
     userRef.current = next;
@@ -134,6 +141,47 @@ export function AuthProvider({ children }: PropsWithChildren) {
     })();
   }, [applyUser]);
 
+  const refreshUser = useCallback((): Promise<void> => {
+    if (!userRef.current || loggingOutRef.current) {
+      return Promise.resolve();
+    }
+    // One request at a time: foreground + login can ask at nearly the same moment.
+    if (!refreshingRef.current) {
+      refreshingRef.current = (async () => {
+        try {
+          const me = await getMe();
+          // Logged out, or another account signed in, while this was in flight: keep what's there.
+          if (loggingOutRef.current || userRef.current?.id !== me.id) {
+            return;
+          }
+          // Unchanged: keep the same object so screens using the user don't re-render.
+          if (JSON.stringify(me) === JSON.stringify(userRef.current)) {
+            return;
+          }
+          applyUser(me);
+          AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(me)).catch(() => undefined);
+        } catch (err) {
+          // Offline or the server is down: keep the current profile. An expired session is
+          // handled by onSessionExpired below.
+          log('could not refresh the user', err);
+        } finally {
+          refreshingRef.current = null;
+        }
+      })();
+    }
+    return refreshingRef.current;
+  }, [applyUser]);
+
+  // Back in the foreground: Premium may have changed meanwhile (bought, granted or expired).
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        refreshUser();
+      }
+    });
+    return () => sub.remove();
+  }, [refreshUser]);
+
   // A refresh failed mid-session (refresh token expired or revoked): log out and say why.
   useEffect(
     () =>
@@ -152,8 +200,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
       AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(auth.user)).catch(() => undefined);
       setSessionNotice(null);
       applyUser(auth.user);
+      // The login/register response may not carry every field (e.g. premiumSource): fetch the full user.
+      refreshUser();
     },
-    [applyUser]
+    [applyUser, refreshUser]
   );
 
   const login = useCallback(
@@ -229,8 +279,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   const userId = user?.id ?? null;
   const value = useMemo<AuthContextValue>(
-    () => ({ userId, user, isLoading, sessionNotice, login, register, logout }),
-    [userId, user, isLoading, sessionNotice, login, register, logout]
+    () => ({ userId, user, isLoading, sessionNotice, login, register, logout, refreshUser }),
+    [userId, user, isLoading, sessionNotice, login, register, logout, refreshUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

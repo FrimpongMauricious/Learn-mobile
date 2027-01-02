@@ -16,11 +16,13 @@ import {
   ErrorBanner,
   IconButton,
   LoadingOverlay,
+  PremiumChip,
   TextField,
   Toast,
 } from '../components';
 import { useAuth } from '../context/AuthContext';
 import { useDecks } from '../context/DecksContext';
+import { usePremium } from '../hooks/usePremium';
 import { AppTabParamList, LibraryStackParamList } from '../navigation/types';
 import { ColorScheme, useTheme } from '../context/ThemeContext';
 import { cardShadow, fixedColors, Palette } from '../theme/colors';
@@ -43,6 +45,7 @@ const CANNOT_REGENERATE_MESSAGE =
 
 export function LibraryScreen({ navigation }: Props) {
   const { userId, user } = useAuth();
+  const { isPremium } = usePremium();
   const {
     decks,
     bestScores,
@@ -303,9 +306,12 @@ export function LibraryScreen({ navigation }: Props) {
   const header = (
     <View>
       {statusRow}
-      <Text style={styles.greeting} numberOfLines={1}>
-        {greeting}
-      </Text>
+      <View style={styles.greetingRow}>
+        <Text style={styles.greeting} numberOfLines={1}>
+          {greeting}
+        </Text>
+        {isPremium && <PremiumChip size="small" />}
+      </View>
       <View style={styles.titleRow}>
         <Text style={styles.screenTitle}>Your decks</Text>
         <Text style={styles.titleMeta} numberOfLines={1}>
@@ -413,8 +419,14 @@ const makeStyles = (colors: Palette, scheme: ColorScheme) =>
       paddingTop: spacing.lg,
       paddingBottom: spacing.xxxl * 2,
     },
+    greetingRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
     greeting: {
       ...typography.body,
+      flexShrink: 1,
       color: colors.textMuted,
     },
     titleRow: {

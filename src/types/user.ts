@@ -1,9 +1,14 @@
+/** How a user got Premium: bought in the app store, or granted by us (e.g. a promo). */
+export type PremiumSource = 'store' | 'granted';
+
 export interface User {
   /** UUID assigned by the backend — always a string, never coerce with Number(). */
   id: string;
   email: string;
   username: string;
   isPremium: boolean;
+  /** Not sent by older backends yet: treat a missing value as unknown (null). */
+  premiumSource?: PremiumSource | null;
 }
 
 export interface LoginPayload {

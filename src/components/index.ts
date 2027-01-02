@@ -12,6 +12,7 @@ export * from './FormScrollView';
 export * from './IconButton';
 export * from './InfoBanner';
 export * from './LoadingOverlay';
+export * from './PremiumChip';
 export * from './ProgressBar';
 export * from './QuestionCountPicker';
 export * from './QuizBuildProgress';

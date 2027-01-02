@@ -3,11 +3,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Badge, Button, Card, SegmentedControl, SegmentOption, Toast } from '../components';
+import { Badge, Button, Card, PremiumChip, SegmentedControl, SegmentOption, Toast } from '../components';
 import { DEFAULT_PLAN, PLAN_ORDER, PLANS, PlanId } from '../config/pricing';
 import { useAuth } from '../context/AuthContext';
 import { useDecks } from '../context/DecksContext';
 import { useFeedback } from '../feedback';
+import { usePremium } from '../hooks/usePremium';
 import { ColorScheme, ThemePreference, useTheme } from '../context/ThemeContext';
 import { cardShadow, fixedColors, Palette } from '../theme/colors';
 import { radius, screenPadding, spacing } from '../theme/spacing';
@@ -25,6 +26,7 @@ const APPEARANCE_OPTIONS: SegmentOption<ThemePreference>[] = [
 
 export function ProfileScreen() {
   const { user, logout } = useAuth();
+  const { isPremium } = usePremium();
   const { decks, attempts } = useDecks();
   const { colors, preference, setPreference } = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -60,13 +62,18 @@ export function ProfileScreen() {
         <Text style={styles.screenTitle}>Profile</Text>
 
         <View style={styles.identityRow}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{nameInitials(user?.username ?? '')}</Text>
+          <View style={isPremium && styles.avatarRing}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>{nameInitials(user?.username ?? '')}</Text>
+            </View>
           </View>
           <View style={styles.flexText}>
-            <Text style={styles.username} numberOfLines={1}>
-              {displayName}
-            </Text>
+            <View style={styles.nameRow}>
+              <Text style={styles.username} numberOfLines={1}>
+                {displayName}
+              </Text>
+              {isPremium && <PremiumChip />}
+            </View>
             <Text style={styles.email} numberOfLines={1}>
               {user?.email ?? '—'}
             </Text>
@@ -226,6 +233,13 @@ const makeStyles = (colors: Palette, scheme: ColorScheme) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
+    // Premium only: a thin ring with a small gap around the avatar.
+    avatarRing: {
+      borderRadius: 999,
+      borderWidth: 2,
+      borderColor: colors.ring,
+      padding: 2,
+    },
     avatarText: {
       ...typography.sectionTitle,
       color: colors.onViolet,
@@ -233,8 +247,14 @@ const makeStyles = (colors: Palette, scheme: ColorScheme) =>
     flexText: {
       flex: 1,
     },
+    nameRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
     username: {
       ...typography.sectionTitle,
+      flexShrink: 1,
       color: colors.text,
     },
     email: {
